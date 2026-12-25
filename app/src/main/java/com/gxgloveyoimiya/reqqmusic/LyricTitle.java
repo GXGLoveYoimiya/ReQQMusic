@@ -32,6 +32,80 @@ final class LyricTitle {
             @Override protected void beforeHookedMethod(MethodHookParam p) { p.setResult(Boolean.TRUE); }
         });
         Log.i(Hook.TAG, "控件歌词：已挂钩 " + c.getName() + "." + gate.getName());
+        // 歌词占了歌名一栏后，“歌名-歌手”挤在下面一行：去掉括号里的翻译和读音，留下 (TV size)、(Live) 这类说明
+        de.robv.android.xposed.XposedHelpers.findAndHookMethod("android.media.session.MediaSession", null, "setMetadata", android.media.MediaMetadata.class, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                try {
+                    android.media.MediaMetadata md = (android.media.MediaMetadata) p.args[0];
+                    if (md == null) return;
+                    String artist = md.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST);
+                    String cut = trimNotes(artist);
+                    if (cut != null && !cut.equals(artist)) p.args[0] = ControlRuby.withExtra(md, android.media.MediaMetadata.METADATA_KEY_ARTIST, cut);
+                } catch (Throwable t) {
+                    Log.w(Hook.TAG, "控件歌词：精简歌手栏失败 " + t);
+                }
+            }
+        });
+    }
+
+    /** 括号里是这些词就算说明，保留 */
+    private static final java.util.regex.Pattern NOTE = java.util.regex.Pattern.compile(
+            "(?i)(\\bver\\b|version|\\blive\\b|remix|\\bmix\\b|\\bedit\\b|\\btv\\b|size|feat|\\bft\\.|cover|acoustic|instrumental|\\binst\\b|off ?vocal|"
+            + "short|\\bfull\\b|piano|\\bop\\b|\\bed\\b|theme|\\bfrom\\b|\\bcv\\b|prod|english|japanese|chinese|korean|remaster|demo|karaoke|"
+            + "版|ver|バージョン|ライブ|カバー|弾き語り|主題歌|挿入歌|劇場|映画|现场|伴奏|翻唱|纯音乐|电视剧|动画|主题曲|插曲|片头|片尾|オープニング|エンディング)");
+
+    /**
+     * 去掉括号里的翻译和读音：全是假名（读音）、全是汉字（中文翻译）、全是韩文，
+     * 或外面不是拉丁字母而括号里全是拉丁字母（人名转写）。带说明词的一律保留。
+     */
+    static String trimNotes(String s) {
+        if (s == null || (s.indexOf('(') < 0 && s.indexOf('（') < 0)) return s;
+        StringBuilder out = new StringBuilder();
+        int i = 0, n = s.length();
+        while (i < n) {
+            char c = s.charAt(i);
+            if (c == '(' || c == '（') {
+                int close = -1;
+                for (int j = i + 1; j < n; j++) if (s.charAt(j) == ')' || s.charAt(j) == '）') { close = j; break; }
+                if (close > i && dropNote(s.substring(i + 1, close).trim(), out)) {
+                    while (out.length() > 0 && out.charAt(out.length() - 1) == ' ') out.setLength(out.length() - 1);
+                    i = close + 1;
+                    continue;
+                }
+            }
+            out.append(c);
+            i++;
+        }
+        String r = out.toString().replaceAll(" {2,}", " ").trim();
+        return r.isEmpty() ? s : r;
+    }
+
+    private static boolean dropNote(String in, CharSequence before) {
+        if (in.isEmpty() || NOTE.matcher(in).find()) return false;
+        boolean kana = false, han = false, latin = false, hangul = false, other = false;
+        for (int k = 0; k < in.length(); k++) {
+            char ch = in.charAt(k);
+            Character.UnicodeBlock b = Character.UnicodeBlock.of(ch);
+            if (ch == ' ' || ch == '・' || ch == '·' || ch == 'ー' || ch == '.' || ch == '\'' || ch == '-' || ch == '/' || ch == '&' || ch == ',' || ch == '、') continue;
+            if (b == Character.UnicodeBlock.HIRAGANA || b == Character.UnicodeBlock.KATAKANA || b == Character.UnicodeBlock.KATAKANA_PHONETIC_EXTENSIONS) kana = true;
+            else if (b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS || b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A || ch == '々') han = true;
+            else if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) latin = true;
+            else if (b == Character.UnicodeBlock.HANGUL_SYLLABLES) hangul = true;
+            else if (!Character.isDigit(ch)) other = true;
+        }
+        if (other) return false;
+        if (kana && !han && !latin && !hangul) return true;          // 读音：(ヨアソビ)
+        if (han && !kana && !latin && !hangul) return true;          // 中文翻译：(偶像)、(织部里沙)
+        if (hangul && !kana && !han && !latin) return true;          // 韩文
+        if (latin && !kana && !han && !hangul) {                     // 转写：필릭스 (Felix)；外面也是拉丁字母就保留
+            for (int k = 0; k < before.length(); k++) {
+                char ch = before.charAt(before.length() - 1 - k);
+                if (ch == '-' || ch == '/') break;
+                if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) return false;
+            }
+            return true;
+        }
+        return false;
     }
 
     /** 先试 Q 里的已知类名；QQ音乐 更新后混淆名变了，就在同一个包里按特征找 */

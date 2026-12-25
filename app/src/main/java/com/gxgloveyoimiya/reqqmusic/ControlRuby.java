@@ -362,7 +362,7 @@ final class ControlRuby {
         return withExtra(md, KEY, enc);
     }
 
-    private static MediaMetadata withExtra(MediaMetadata md, String key, String val) {
+    static MediaMetadata withExtra(MediaMetadata md, String key, String val) {
         try {
             android.os.Bundle orig = (android.os.Bundle) XposedHelpers.getObjectField(md, "mBundle");
             if (orig != null) {
