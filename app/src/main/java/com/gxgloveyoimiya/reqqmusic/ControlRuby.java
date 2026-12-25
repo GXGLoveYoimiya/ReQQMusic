@@ -1454,6 +1454,11 @@ final class ControlRuby {
                         if (fitUi) fit(tv, md instanceof MediaMetadata && ((MediaMetadata) md).containsKey(KEY_FIT)
                                 && sameText(tv, ((MediaMetadata) md).getString(MediaMetadata.METADATA_KEY_TITLE)));
                         if (rubyUi) update(tv, md instanceof MediaMetadata ? (MediaMetadata) md : null);
+                        if (fitUi) try { // 下面一行“歌名-歌手”放不下也缩小字号（只在 QQ音乐 显示歌词时）
+                            fitArtist((TextView) XposedHelpers.getObjectField(holder, "artistText"),
+                                    md instanceof MediaMetadata && ((MediaMetadata) md).containsKey(KEY_FIT));
+                        } catch (Throwable ignored) {
+                        }
                     } catch (Throwable t) {
                         Log.w(Hook.TAG, "控件注音: " + t);
                     }
@@ -1483,6 +1488,30 @@ final class ControlRuby {
      * 按原字号量出整句宽度，和控件可用宽度比，直接算出该用的字号；同一句反复刷新时字号不变，不会闪。
      * 控件高度锁定为原字号时的高度、文字竖直居中，所以下面的歌名、歌手等位置不动。
      */
+    private static void fitArtist(TextView tv, boolean ours) {
+        if (tv == null) return;
+        Float base = baseSize.get(tv);
+        if (base == null) {
+            if (!ours) return;
+            base = tv.getTextSize();
+            baseSize.put(tv, base);
+        }
+        final float b = base;
+        if (!ours) {
+            if (tv.getTextSize() != b) tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, b);
+            return;
+        }
+        if (applyFit(tv, b)) return;
+        tv.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                android.view.ViewTreeObserver o = tv.getViewTreeObserver();
+                if (o.isAlive()) o.removeOnPreDrawListener(this);
+                return !applyFit(tv, b) || tv.getTextSize() == b;
+            }
+        });
+    }
+
     private static void fit(TextView tv, boolean ours) {
         if (tv == null) return;
         Float base = baseSize.get(tv);
