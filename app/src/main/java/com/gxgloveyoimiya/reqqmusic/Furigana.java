@@ -51,7 +51,24 @@ public final class Furigana {
     public static volatile String modulePath;
     private static java.util.zip.ZipFile apk;
 
+    /**
+     * 进程一启动就打开模块 APK 并一直不关：之后模块被更新（旧 APK 被删）或模块 App 被停掉，
+     * 已打开的文件照样能读，词典、读音表在宿主重启前都不受影响。
+     */
+    static synchronized void pinApk() {
+        if (apk != null || modulePath == null) return;
+        try {
+            apk = new java.util.zip.ZipFile(modulePath);
+        } catch (Throwable t) {
+            android.util.Log.w(Hook.TAG, "打开模块 APK 失败: " + t);
+        }
+    }
+
     static synchronized InputStream open(String path) throws java.io.IOException {
+        if (apk != null) {
+            java.util.zip.ZipEntry e = apk.getEntry(path);
+            if (e != null) return new java.io.BufferedInputStream(apk.getInputStream(e));
+        }
         InputStream in = Furigana.class.getClassLoader().getResourceAsStream(path);
         if (in != null) return new java.io.BufferedInputStream(in);
         if (apk == null) {

@@ -166,7 +166,24 @@ final class UpdateCheck {
     }
 
     /** 弹窗文字取自模块自己的词条（跟随系统语言）；模块资源从模块 APK 读，不依赖 QQ音乐 能否看到模块的包。 */
+    /** 进程启动时装好的模块资源（理由同 Furigana.pinApk：模块更新后旧路径没了也照样能取词条） */
+    private static volatile android.content.res.AssetManager pinned;
+
+    static void pinAssets() {
+        if (pinned != null || Furigana.modulePath == null) return;
+        try {
+            android.content.res.AssetManager am = android.content.res.AssetManager.class.newInstance();
+            Object cookie = android.content.res.AssetManager.class.getMethod("addAssetPath", String.class).invoke(am, Furigana.modulePath);
+            if (cookie instanceof Integer && (Integer) cookie != 0) pinned = am;
+        } catch (Throwable t) {
+            android.util.Log.w(Hook.TAG, "装载模块资源失败: " + t);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
     static Resources moduleResources(android.content.Context a) throws Exception {
+        android.content.res.AssetManager am = pinned;
+        if (am != null) return new Resources(am, a.getResources().getDisplayMetrics(), a.getResources().getConfiguration());
         String path = Furigana.modulePath;
         PackageInfo pi = a.getPackageManager().getPackageArchiveInfo(path, 0);
         ApplicationInfo ai = pi.applicationInfo;

@@ -79,6 +79,8 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             if ("1".equals(Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "debug.reqqmusic.off"))) return;
         } catch (Throwable ignored) {
         }
+        Furigana.pinApk();
+        UpdateCheck.pinAssets();
         // 系统界面：“为播放控件中的歌词注音”（在播放卡片的歌名上画注音）；“拆分播放控件中的长句”里放不下的句子缩小字号
         if (systemUi) {
             if (!lp.packageName.equals(lp.processName)) return;

@@ -317,7 +317,7 @@ final class RubyFix {
 
     /**
      * 在手指按下的位置弹一个小菜单：竖排几行，每行左边线条图标、右边文字（样式照 QQ音乐 歌词面板下半部分的列表）。
-     * 优先放在手指上方（不被手指挡住），放不下再放下方；左右靠近屏幕边缘时往里收。
+     * 下面放得下就放在手指下方，放不下才放到上方；左右靠近屏幕边缘时往里收。
      */
     private static void showMenu(Activity a, int x, int y, Runnable fix, Runnable poster, Runnable settings) {
         boolean night = MatchUi.night(a);
@@ -387,10 +387,11 @@ final class RubyFix {
         View root = a.getWindow().getDecorView();
         wrap.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         int mw = wrap.getMeasuredWidth(), mh = wrap.getMeasuredHeight();
-        int sw = root.getWidth(), sh = root.getHeight(), m = dp(a, 4), gap = dp(a, 28);
+        int sw = root.getWidth(), sh = root.getHeight(), m = dp(a, 4), gap = dp(a, 16);
         int px = Math.max(m, Math.min(x - shadow - dp(a, 24), sw - mw - m));
-        boolean above = y - gap - mh + shadow >= m;
-        int py = above ? y - gap - mh + shadow : Math.min(y + gap - shadow, sh - mh - m);
+        // 下面放得下就放在手指下方，放不下才放到上方
+        boolean above = y + gap + mh - shadow > sh - m;
+        int py = above ? Math.max(m - shadow, y - gap - mh + shadow) : y + gap - shadow;
         root.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
         box.setAlpha(0f);
         box.setTranslationY(above ? dp(a, 6) : -dp(a, 6));
