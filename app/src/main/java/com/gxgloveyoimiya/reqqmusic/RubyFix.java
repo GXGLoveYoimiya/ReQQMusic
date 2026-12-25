@@ -316,29 +316,27 @@ final class RubyFix {
     }
 
     /**
-     * 在手指按下的位置弹一个小菜单，样式照 QQ音乐 歌词页“⋯/词”面板顶上那一排：
-     * 浅灰圆角底，横排白色圆角方块，方块里是线条图标，下面是文字。
+     * 在手指按下的位置弹一个小菜单：竖排几行，每行左边线条图标、右边文字（样式照 QQ音乐 歌词面板下半部分的列表）。
      * 优先放在手指上方（不被手指挡住），放不下再放下方；左右靠近屏幕边缘时往里收。
      */
     private static void showMenu(Activity a, int x, int y, Runnable fix, Runnable poster, Runnable settings) {
         boolean night = MatchUi.night(a);
-        int panelColor = night ? 0xFF1E1E21 : 0xFFEEF1F4;
-        int tileColor = night ? 0xFF2E2E32 : 0xFFFFFFFF;
-        int iconColor = night ? 0xFFEDEDED : 0xFF1A1A1A;
-        int labelColor = night ? 0xFFD8D8D8 : 0xFF333333;
-        int pressColor = night ? 0x24FFFFFF : 0x14000000;
+        int cardColor = night ? 0xFF2A2A2D : 0xFFFFFFFF;
+        int textColor = night ? 0xFFEDEDED : 0xFF1A1A1A;
+        int pressColor = night ? 0x24FFFFFF : 0x0F000000;
 
         LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.HORIZONTAL);
-        box.setPadding(dp(a, 6), dp(a, 10), dp(a, 6), dp(a, 8));
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(a, 6), 0, dp(a, 6));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(panelColor);
-        bg.setCornerRadius(dp(a, 16));
+        bg.setColor(cardColor);
+        bg.setCornerRadius(dp(a, 14));
         box.setBackground(bg);
+        box.setClipToOutline(true);
         box.setElevation(dp(a, 8));
 
         FrameLayout wrap = new FrameLayout(a); // 留出阴影的位置
-        int shadow = dp(a, 16);
+        int shadow = dp(a, 12);
         wrap.setPadding(shadow, shadow, shadow, shadow);
         wrap.setClipToPadding(false);
         wrap.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -355,47 +353,42 @@ final class RubyFix {
         labels.add(MatchUi.t(R.string.rubyfix_menu_poster)); icons.add(Icon.POSTER); acts.add(poster);
         if (settings != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_more)); icons.add(Icon.MORE); acts.add(settings); }
 
-        int tile = dp(a, 42), cell = dp(a, 60);
+        float density = a.getResources().getDisplayMetrics().density;
         for (int i = 0; i < labels.size(); i++) {
-            LinearLayout item = new LinearLayout(a);
-            item.setOrientation(LinearLayout.VERTICAL);
-            item.setGravity(Gravity.CENTER_HORIZONTAL);
+            LinearLayout row = new LinearLayout(a);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(a, 16), 0, dp(a, 24), 0);
+            row.setMinimumWidth(dp(a, 168));
+            row.setBackground(new RippleDrawable(ColorStateList.valueOf(pressColor), null, new android.graphics.drawable.ColorDrawable(Color.WHITE)));
 
-            View sq = new View(a);
-            GradientDrawable tb = new GradientDrawable();
-            tb.setColor(tileColor);
-            tb.setCornerRadius(dp(a, 12));
-            sq.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
-                    new RippleDrawable(ColorStateList.valueOf(pressColor), tb, null),
-                    new Icon(icons.get(i), iconColor, a.getResources().getDisplayMetrics().density * 0.78f)}));
-            sq.setClickable(true);
-            sq.setDuplicateParentStateEnabled(true);
-            item.addView(sq, new LinearLayout.LayoutParams(tile, tile));
+            View ic = new View(a);
+            ic.setBackground(new Icon(icons.get(i), textColor, density * 0.8f));
+            row.addView(ic, new LinearLayout.LayoutParams(dp(a, 22), dp(a, 22)));
 
             TextView t = new TextView(a);
             t.setText(labels.get(i));
-            t.setTextColor(labelColor);
-            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            t.setGravity(Gravity.CENTER);
-            t.setMaxLines(2);
+            t.setTextColor(textColor);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            t.setSingleLine(true);
             t.setIncludeFontPadding(false);
-            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tl.topMargin = dp(a, 5);
-            item.addView(t, tl);
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tl.leftMargin = dp(a, 12);
+            row.addView(t, tl);
 
             final Runnable r = acts.get(i);
-            item.setOnClickListener(v -> {
+            row.setOnClickListener(v -> {
                 w.dismiss();
                 try { r.run(); } catch (Throwable th) { Log.w(Hook.TAG, "注音纠错: " + th); }
             });
-            box.addView(item, new LinearLayout.LayoutParams(cell, ViewGroup.LayoutParams.WRAP_CONTENT));
+            box.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 46)));
         }
 
         View root = a.getWindow().getDecorView();
         wrap.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         int mw = wrap.getMeasuredWidth(), mh = wrap.getMeasuredHeight();
         int sw = root.getWidth(), sh = root.getHeight(), m = dp(a, 4), gap = dp(a, 28);
-        int px = Math.max(m, Math.min(x - mw / 2, sw - mw - m)); // 以手指为中心
+        int px = Math.max(m, Math.min(x - shadow - dp(a, 24), sw - mw - m));
         boolean above = y - gap - mh + shadow >= m;
         int py = above ? y - gap - mh + shadow : Math.min(y + gap - shadow, sh - mh - m);
         root.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
@@ -406,7 +399,7 @@ final class RubyFix {
                 .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).start();
     }
 
-    /** 菜单方块里的线条图标，画在方块正中，24dp 大小，线宽 1.8dp（和 QQ 面板里的图标同一路） */
+    /** 菜单里的线条图标，画在给定区域正中（和 QQ 面板里的图标同一路） */
     private static final class Icon extends android.graphics.drawable.Drawable {
         static final int RUBY = 0, POSTER = 1, MORE = 2;
         private final int type;
