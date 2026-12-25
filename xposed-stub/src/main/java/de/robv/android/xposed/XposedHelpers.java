@@ -12,5 +12,6 @@ public final class XposedHelpers {
   public static long getLongField(Object o, String f) { return 0; }
   public static void setLongField(Object o, String f, long v) {}
   public static Object callMethod(Object o, String m, Object... a) { return null; }
+  public static Object callStaticMethod(Class<?> c, String m, Object... a) { return null; }
   public static Object newInstance(Class<?> c, Object... a) { return null; }
 }

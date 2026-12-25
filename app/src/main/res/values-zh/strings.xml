@@ -153,11 +153,12 @@
     <string name="match_rematch">重新自动匹配 ›</string>
     <string name="match_rematch_started">已交给模块重新匹配</string>
     <string name="pref_ruby_fix">注音纠错</string>
-    <string name="pref_ruby_fix_summary">在长按歌词打开的“选择歌词”页中加入“注音纠错”按钮：选中一句后，点选一个或几个相邻的汉字并输入正确读音。修改保存在本机，歌词页和播放控件都按修改后的读音显示。需同时开启“日文歌词注音”</string>
-    <string name="rubyfix_button">注音纠错</string>
+    <string name="pref_ruby_fix_summary">在播放页长按一句歌词时弹出菜单，可选择“修改注音”或“歌词海报”。修改注音时点选一个或几个相邻的汉字并输入正确读音。修改保存在本机，歌词页和播放控件都按修改后的读音显示。需同时开启“日文歌词注音”</string>
+    <string name="rubyfix_menu_fix">修改注音</string>
+    <string name="rubyfix_menu_poster">歌词海报</string>
+    <string name="rubyfix_menu_more">更多歌词功能</string>
     <string name="rubyfix_title">注音纠错</string>
     <string name="rubyfix_hint">点一个汉字选中它，再点紧挨着的汉字可以加进来，点选中部分两头的字可以去掉。然后从下方选择读音，或直接输入。</string>
-    <string name="rubyfix_pick_line">请先选择一句含汉字的歌词</string>
     <string name="rubyfix_pick_kanji">请先点选要修改的汉字</string>
     <string name="rubyfix_field_hint">读音（假名）</string>
     <string name="rubyfix_reset">恢复默认</string>

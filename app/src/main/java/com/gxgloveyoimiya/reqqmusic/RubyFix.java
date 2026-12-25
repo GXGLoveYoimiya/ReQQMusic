@@ -2,6 +2,8 @@ package com.gxgloveyoimiya.reqqmusic;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -10,6 +12,7 @@ import android.text.InputType;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
@@ -17,6 +20,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -34,7 +38,7 @@ import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
 /**
- * 注音纠错：用户在 QQ音乐 的“选择歌词”页（长按歌词进入）选一句，点“注音纠错”，
+ * 注音纠错：在播放页长按一句歌词，弹出菜单选“修改注音”（另一项“歌词海报”照旧进 QQ 的选择歌词页），
  * 在这一句里点选一个或几个相邻的汉字，输入读音保存。改过的读音永久保存在本机，
  * 以后给这一句标注音时（歌词页、播放控件）都按用户改的读音标。
  *
@@ -176,15 +180,22 @@ final class RubyFix {
         }
     }
 
-    // ---------------- “选择歌词”页：加“注音纠错”按钮 ----------------
+    // ---------------- 播放页长按歌词：弹出“修改注音 / 歌词海报”菜单 ----------------
+
+    private static final String LONG_PRESS = "com.tencent.qqmusic.business.playernew.view.playerlyric.PlayerMultiLineLyricViewDelegate$b";
 
     static void init(ClassLoader cl) {
         try {
-            Class<?> act = XposedHelpers.findClass("com.tencent.qqmusic.lyricposter.selection.LyricSelectionActivity", cl);
-            XposedHelpers.findAndHookMethod(act, "doOnCreate", android.os.Bundle.class, new XC_MethodHook() {
+            Class<?> g = XposedHelpers.findClass(LONG_PRESS, cl);
+            XposedHelpers.findAndHookMethod(g, "onLongPress", MotionEvent.class, new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam p) {
-                    try { addButton((Activity) p.thisObject); } catch (Throwable t) { Log.w(Hook.TAG, "注音纠错按钮: " + t); }
+                protected void beforeHookedMethod(MethodHookParam p) {
+                    if (!on) return;
+                    try {
+                        if (longPress(p, cl)) p.setResult(null);
+                    } catch (Throwable t) {
+                        Log.w(Hook.TAG, "注音纠错：长按菜单 " + t);
+                    }
                 }
             });
             Log.i(Hook.TAG, "注音纠错：已挂钩");
@@ -193,67 +204,194 @@ final class RubyFix {
         }
     }
 
+    /** 能弹菜单就弹并返回 true（原方法不再执行）；拿不到句子或 QQ 自己本来就不进歌词海报时返回 false，交给原方法 */
+    private static boolean longPress(XC_MethodHook.MethodHookParam p, ClassLoader cl) throws Throwable {
+        Object d = outer(p.thisObject);
+        if (d == null) { Log.i(Hook.TAG, "注音纠错：长按交回 QQ（1）"); return false; }
+        Object vm = XposedHelpers.getObjectField(d, "i");
+        // 和原方法一样的前置判断：这两种情况 QQ 不进歌词海报，原样交给它
+        Object n = XposedHelpers.callMethod(XposedHelpers.callMethod(vm, Q.LYRIC_HOLD), "getValue");
+        if (Boolean.TRUE.equals(n)) { Log.i(Hook.TAG, "注音纠错：长按交回 QQ（2）"); return false; }
+        Object style = XposedHelpers.callMethod(vm, "r");
+        Class<?> d5 = XposedHelpers.findClass("com.tencent.qqmusic.business.playernew.interactor.playerstyle.d5", cl);
+        if (Boolean.TRUE.equals(XposedHelpers.callStaticMethod(d5, "r", style))) { Log.i(Hook.TAG, "注音纠错：长按交回 QQ（3）"); return false; }
+
+        View sv = (View) XposedHelpers.getObjectField(d, "n");
+        MotionEvent e = (MotionEvent) p.args[0];
+        if (sv == null || e == null) { Log.i(Hook.TAG, "注音纠错：长按交回 QQ（4）"); return false; }
+        int idx = (Integer) XposedHelpers.callMethod(sv, "getSelectLyricIndex", e.getY());
+        Object repo = XposedHelpers.getObjectField(d, "L0");
+        Object lyric = repo == null ? null : XposedHelpers.callMethod(repo, "e");
+        if (lyric == null) { Log.i(Hook.TAG, "注音纠错：长按交回 QQ（5）"); return false; }
+        List<Object[]> ss = Hook.sentences(lyric);
+        if (idx < 0 || idx >= ss.size()) { Log.i(Hook.TAG, "注音纠错：长按交回 QQ（6）"); return false; }
+        String line = (String) ss.get(idx)[0];
+        // 只有日文歌、这一句有汉字时才给“修改注音”
+        boolean canFix = line != null && Kana.hasKanji(line) && Hook.japaneseSong(ss);
+        Activity a = activityOf(sv.getContext());
+        if (a == null) a = activityOf(sv.getRootView().getContext());
+        if (a == null) a = topActivity();
+        if (a == null || a.isFinishing()) { Log.i(Hook.TAG, "注音纠错：长按交回 QQ（8）"); return false; }
+        MatchUi.ensureRes(a);
+        String song = "";
+        try {
+            Object si = XposedHelpers.callMethod(vm, "getCurrentSong");
+            if (si != null) song = Songs.name(si) + " - " + Songs.singer(si);
+        } catch (Throwable ignored) {
+        }
+        final String fSong = song;
+        final Activity fa = a;
+        Runnable poster = () -> {
+            try {
+                XposedBridge.invokeOriginalMethod(p.method, p.thisObject, p.args);
+            } catch (Throwable t) {
+                Log.w(Hook.TAG, "注音纠错：打开歌词海报失败 " + t);
+            }
+        };
+        View more = findShown(a.getWindow().getDecorView(), a.getResources().getIdentifier(Q.LYRIC_MENU_BUTTON, "id", a.getPackageName()));
+        Runnable settings = more == null ? null : more::performClick;
+        showMenu(a, Math.round(e.getRawX()), Math.round(e.getRawY()), canFix ? () -> show(fa, line, fSong) : null, poster, settings);
+        return true;
+    }
+
     private static int dp(Activity a, float v) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, a.getResources().getDisplayMetrics()));
     }
 
-    /** 在标题栏左侧放一个和底部按钮同样式的小按钮（颜色跟着“复制歌词”按钮） */
-    private static void addButton(Activity a) throws Exception {
-        MatchUi.ensureRes(a);
-        FrameLayout content = a.findViewById(android.R.id.content);
-        TextView title = (TextView) XposedHelpers.getObjectField(a, "titleTv");
-        TextView copyText = (TextView) XposedHelpers.getObjectField(a, "copyLyricText");
-        if (content == null || title == null) return;
-        TextView b = new TextView(a);
-        b.setText(MatchUi.t(R.string.rubyfix_button));
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        b.setGravity(Gravity.CENTER);
-        b.setSingleLine(true);
-        b.setPadding(dp(a, 12), 0, dp(a, 12), 0);
-        b.setIncludeFontPadding(false);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(a, 30), Gravity.TOP | Gravity.START);
-        lp.leftMargin = dp(a, 20);
-        content.addView(b, lp);
-        Runnable place = () -> {
-            int[] t = new int[2], c = new int[2];
-            title.getLocationInWindow(t);
-            content.getLocationInWindow(c);
-            b.setTranslationY(t[1] - c[1] + (title.getHeight() - b.getHeight()) / 2f);
-            int color = copyText != null ? copyText.getCurrentTextColor() : Color.WHITE;
-            b.setTextColor(color);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(dp(a, 15));
-            bg.setStroke(Math.max(1, dp(a, 1)), (color & 0x00FFFFFF) | 0x66000000);
-            b.setBackground(new RippleDrawable(ColorStateList.valueOf((color & 0x00FFFFFF) | 0x33000000), bg, null));
-        };
-        title.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> b.post(place));
-        if (copyText != null) copyText.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> b.post(place));
-        b.post(place);
-        b.setOnClickListener(v -> {
-            try { onClick(a); } catch (Throwable t) { Log.w(Hook.TAG, "注音纠错: " + t); }
-        });
-    }
-
-    private static void onClick(Activity a) throws Exception {
-        List<?> data = (List<?>) XposedHelpers.getObjectField(a, "data");
-        String line = null;
-        if (data != null) for (Object j : data) {
-            if (Boolean.TRUE.equals(XposedHelpers.getObjectField(j, "c")) && !Boolean.TRUE.equals(XposedHelpers.getObjectField(j, "b"))) {
-                String t = (String) XposedHelpers.getObjectField(j, "a");
-                if (t != null && Kana.hasKanji(t)) { line = t; break; }
+    /** 内部类指向外层对象的字段（混淆后不一定叫 this$0，按类型找） */
+    private static Object outer(Object inner) throws Exception {
+        Class<?> host = inner.getClass().getEnclosingClass();
+        for (java.lang.reflect.Field f : inner.getClass().getDeclaredFields()) {
+            if (host != null && f.getType() == host) {
+                f.setAccessible(true);
+                return f.get(inner);
             }
         }
-        if (line == null) {
-            Toast.makeText(a.getApplicationContext(), MatchUi.t(R.string.rubyfix_pick_line), Toast.LENGTH_SHORT).show();
-            return;
+        return null;
+    }
+
+    /** 歌词页底部的“词”按钮（点开是 QQ 自带的歌词功能面板）；不在屏幕上就返回 null */
+    private static View findShown(View v, int id) {
+        if (id == 0 || v == null) return null;
+        if (v.getId() == id && v.isShown()) return v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View r = findShown(g.getChildAt(i), id);
+                if (r != null) return r;
+            }
         }
-        String song = "";
+        return null;
+    }
+
+    /** 当前在前台的 Activity（控件的 Context 不是 Activity 时用） */
+    @SuppressWarnings("unchecked")
+    private static Activity topActivity() {
         try {
-            Object s = XposedHelpers.getObjectField(a, "songInfo");
-            if (s != null) song = Songs.name(s) + " - " + Songs.singer(s);
-        } catch (Throwable ignored) {
+            Class<?> at = Class.forName("android.app.ActivityThread");
+            Object t = at.getMethod("currentActivityThread").invoke(null);
+            java.lang.reflect.Field f = at.getDeclaredField("mActivities");
+            f.setAccessible(true);
+            for (Object r : ((Map<Object, Object>) f.get(t)).values()) {
+                Class<?> rc = r.getClass();
+                java.lang.reflect.Field pf = rc.getDeclaredField("paused");
+                pf.setAccessible(true);
+                if (pf.getBoolean(r)) continue;
+                java.lang.reflect.Field af = rc.getDeclaredField("activity");
+                af.setAccessible(true);
+                return (Activity) af.get(r);
+            }
+        } catch (Throwable t) {
+            Log.w(Hook.TAG, "注音纠错：找不到当前页面 " + t);
         }
-        show(a, line, song);
+        return null;
+    }
+
+    private static Activity activityOf(Context c) {
+        while (c instanceof ContextWrapper) {
+            if (c instanceof Activity) return (Activity) c;
+            c = ((ContextWrapper) c).getBaseContext();
+        }
+        return null;
+    }
+
+    /**
+     * 在手指按下的位置弹一个小菜单，样式照 QQ音乐 自己的歌词面板：白色圆角卡片、黑字、行高 52dp。
+     * 优先放在手指上方（不被手指挡住），放不下再放下方；左右靠近屏幕边缘时往里收。
+     */
+    private static void showMenu(Activity a, int x, int y, Runnable fix, Runnable poster, Runnable settings) {
+        boolean night = MatchUi.night(a);
+        int cardColor = night ? 0xFF2A2A2D : 0xFFFFFFFF;
+        int textColor = night ? 0xFFEDEDED : 0xFF111111;
+        int lineColor = night ? 0x1FFFFFFF : 0x12000000;
+        int pressColor = night ? 0x24FFFFFF : 0x0F000000;
+        float radius = dp(a, 16);
+
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(cardColor);
+        bg.setCornerRadius(radius);
+        box.setBackground(bg);
+        box.setClipToOutline(true); // 按下效果不超出圆角
+        box.setElevation(dp(a, 10));
+
+        // 外面包一层留出阴影的位置
+        FrameLayout wrap = new FrameLayout(a);
+        int shadow = dp(a, 12);
+        wrap.setPadding(shadow, shadow, shadow, shadow);
+        wrap.setClipToPadding(false);
+        wrap.addView(box, new FrameLayout.LayoutParams(dp(a, 188), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        PopupWindow w = new PopupWindow(wrap, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        w.setOutsideTouchable(true);
+        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        w.setAnimationStyle(0);
+
+        List<String> labels = new ArrayList<>();
+        List<Runnable> acts = new ArrayList<>();
+        if (fix != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_fix)); acts.add(fix); }
+        labels.add(MatchUi.t(R.string.rubyfix_menu_poster)); acts.add(poster);
+        if (settings != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_more)); acts.add(settings); }
+        for (int i = 0; i < labels.size(); i++) {
+            if (i > 0) {
+                View line = new View(a);
+                line.setBackgroundColor(lineColor);
+                LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(a, 0.5f)));
+                ll.leftMargin = ll.rightMargin = dp(a, 18);
+                box.addView(line, ll);
+            }
+            TextView t = new TextView(a);
+            t.setText(labels.get(i));
+            t.setTextColor(textColor);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            t.setSingleLine(true);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            t.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            t.setPadding(dp(a, 20), 0, dp(a, 20), 0);
+            t.setBackground(new RippleDrawable(ColorStateList.valueOf(pressColor), null, new android.graphics.drawable.ColorDrawable(Color.WHITE)));
+            final Runnable r = acts.get(i);
+            t.setOnClickListener(v -> {
+                w.dismiss();
+                try { r.run(); } catch (Throwable th) { Log.w(Hook.TAG, "注音纠错: " + th); }
+            });
+            box.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 52)));
+        }
+
+        View root = a.getWindow().getDecorView();
+        wrap.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        int mw = wrap.getMeasuredWidth(), mh = wrap.getMeasuredHeight();
+        int sw = root.getWidth(), sh = root.getHeight(), m = dp(a, 4), gap = dp(a, 12);
+        int px = Math.max(m, Math.min(x - shadow, sw - mw - m));
+        boolean above = y - gap - mh >= m;
+        int py = above ? y - gap - mh + shadow : Math.min(y + gap - shadow, sh - mh - m);
+        // 从手指那一侧缩放淡入
+        box.setPivotX(Math.max(0, Math.min(x - px - shadow, dp(a, 188))));
+        box.setPivotY(above ? mh - 2 * shadow : 0);
+        box.setScaleX(0.85f); box.setScaleY(0.85f); box.setAlpha(0f);
+        w.showAtLocation(root, Gravity.NO_GRAVITY, px, py);
+        box.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(160)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
     }
 
     private static boolean isKanji(char c) {

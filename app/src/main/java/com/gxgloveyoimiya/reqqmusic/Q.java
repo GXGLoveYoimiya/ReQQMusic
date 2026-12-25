@@ -19,6 +19,8 @@ final class Q {
     static final String PRO_SET_H = "C4", PRO_SET_D = "p3";
     // SongInfo 的歌曲类型（0 本地、2 在线）
     static final String TYPE = "b5";
+    /** 播放页歌词：长按时先看的状态（取值 LiveData），歌词页底部“词”按钮的资源名 */
+    static final String LYRIC_HOLD = "O", LYRIC_MENU_BUTTON = "h8_";
     // db.adapter.d 的“删除本地歌曲”（日志 [deleteLocalFolderSong]，参数 SongInfo）
     static final String DEL_LOCAL_SONG = "q1";
     // 迷你播放条封面缓存（MinibarImageLoaderHelper）
