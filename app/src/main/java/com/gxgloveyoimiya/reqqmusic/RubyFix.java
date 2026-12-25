@@ -316,32 +316,32 @@ final class RubyFix {
     }
 
     /**
-     * 在手指按下的位置弹一个小菜单，样式照 QQ音乐 自己的歌词面板：白色圆角卡片、黑字、行高 52dp。
+     * 在手指按下的位置弹一个小菜单，样式照 QQ音乐 歌词页“⋯/词”面板顶上那一排：
+     * 浅灰圆角底，横排白色圆角方块，方块里是线条图标，下面是文字。
      * 优先放在手指上方（不被手指挡住），放不下再放下方；左右靠近屏幕边缘时往里收。
      */
     private static void showMenu(Activity a, int x, int y, Runnable fix, Runnable poster, Runnable settings) {
         boolean night = MatchUi.night(a);
-        int cardColor = night ? 0xFF2A2A2D : 0xFFFFFFFF;
-        int textColor = night ? 0xFFEDEDED : 0xFF111111;
-        int lineColor = night ? 0x1FFFFFFF : 0x12000000;
-        int pressColor = night ? 0x24FFFFFF : 0x0F000000;
-        float radius = dp(a, 16);
+        int panelColor = night ? 0xFF1E1E21 : 0xFFEEF1F4;
+        int tileColor = night ? 0xFF2E2E32 : 0xFFFFFFFF;
+        int iconColor = night ? 0xFFEDEDED : 0xFF1A1A1A;
+        int labelColor = night ? 0xFFD8D8D8 : 0xFF333333;
+        int pressColor = night ? 0x24FFFFFF : 0x14000000;
 
         LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setPadding(dp(a, 6), dp(a, 10), dp(a, 6), dp(a, 8));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(cardColor);
-        bg.setCornerRadius(radius);
+        bg.setColor(panelColor);
+        bg.setCornerRadius(dp(a, 16));
         box.setBackground(bg);
-        box.setClipToOutline(true); // 按下效果不超出圆角
-        box.setElevation(dp(a, 10));
+        box.setElevation(dp(a, 8));
 
-        // 外面包一层留出阴影的位置
-        FrameLayout wrap = new FrameLayout(a);
-        int shadow = dp(a, 12);
+        FrameLayout wrap = new FrameLayout(a); // 留出阴影的位置
+        int shadow = dp(a, 16);
         wrap.setPadding(shadow, shadow, shadow, shadow);
         wrap.setClipToPadding(false);
-        wrap.addView(box, new FrameLayout.LayoutParams(dp(a, 188), ViewGroup.LayoutParams.WRAP_CONTENT));
+        wrap.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         PopupWindow w = new PopupWindow(wrap, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true);
         w.setOutsideTouchable(true);
@@ -349,49 +349,122 @@ final class RubyFix {
         w.setAnimationStyle(0);
 
         List<String> labels = new ArrayList<>();
+        List<Integer> icons = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
-        if (fix != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_fix)); acts.add(fix); }
-        labels.add(MatchUi.t(R.string.rubyfix_menu_poster)); acts.add(poster);
-        if (settings != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_more)); acts.add(settings); }
+        if (fix != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_fix)); icons.add(Icon.RUBY); acts.add(fix); }
+        labels.add(MatchUi.t(R.string.rubyfix_menu_poster)); icons.add(Icon.POSTER); acts.add(poster);
+        if (settings != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_more)); icons.add(Icon.MORE); acts.add(settings); }
+
+        int tile = dp(a, 42), cell = dp(a, 60);
         for (int i = 0; i < labels.size(); i++) {
-            if (i > 0) {
-                View line = new View(a);
-                line.setBackgroundColor(lineColor);
-                LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(a, 0.5f)));
-                ll.leftMargin = ll.rightMargin = dp(a, 18);
-                box.addView(line, ll);
-            }
+            LinearLayout item = new LinearLayout(a);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER_HORIZONTAL);
+
+            View sq = new View(a);
+            GradientDrawable tb = new GradientDrawable();
+            tb.setColor(tileColor);
+            tb.setCornerRadius(dp(a, 12));
+            sq.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                    new RippleDrawable(ColorStateList.valueOf(pressColor), tb, null),
+                    new Icon(icons.get(i), iconColor, a.getResources().getDisplayMetrics().density * 0.78f)}));
+            sq.setClickable(true);
+            sq.setDuplicateParentStateEnabled(true);
+            item.addView(sq, new LinearLayout.LayoutParams(tile, tile));
+
             TextView t = new TextView(a);
             t.setText(labels.get(i));
-            t.setTextColor(textColor);
-            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-            t.setSingleLine(true);
-            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            t.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            t.setPadding(dp(a, 20), 0, dp(a, 20), 0);
-            t.setBackground(new RippleDrawable(ColorStateList.valueOf(pressColor), null, new android.graphics.drawable.ColorDrawable(Color.WHITE)));
+            t.setTextColor(labelColor);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            t.setGravity(Gravity.CENTER);
+            t.setMaxLines(2);
+            t.setIncludeFontPadding(false);
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tl.topMargin = dp(a, 5);
+            item.addView(t, tl);
+
             final Runnable r = acts.get(i);
-            t.setOnClickListener(v -> {
+            item.setOnClickListener(v -> {
                 w.dismiss();
                 try { r.run(); } catch (Throwable th) { Log.w(Hook.TAG, "注音纠错: " + th); }
             });
-            box.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 52)));
+            box.addView(item, new LinearLayout.LayoutParams(cell, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
         View root = a.getWindow().getDecorView();
         wrap.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         int mw = wrap.getMeasuredWidth(), mh = wrap.getMeasuredHeight();
-        int sw = root.getWidth(), sh = root.getHeight(), m = dp(a, 4), gap = dp(a, 12);
-        int px = Math.max(m, Math.min(x - shadow, sw - mw - m));
-        boolean above = y - gap - mh >= m;
+        int sw = root.getWidth(), sh = root.getHeight(), m = dp(a, 4), gap = dp(a, 28);
+        int px = Math.max(m, Math.min(x - mw / 2, sw - mw - m)); // 以手指为中心
+        boolean above = y - gap - mh + shadow >= m;
         int py = above ? y - gap - mh + shadow : Math.min(y + gap - shadow, sh - mh - m);
-        // 从手指那一侧缩放淡入
-        box.setPivotX(Math.max(0, Math.min(x - px - shadow, dp(a, 188))));
-        box.setPivotY(above ? mh - 2 * shadow : 0);
-        box.setScaleX(0.85f); box.setScaleY(0.85f); box.setAlpha(0f);
+        root.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        box.setAlpha(0f);
+        box.setTranslationY(above ? dp(a, 6) : -dp(a, 6));
         w.showAtLocation(root, Gravity.NO_GRAVITY, px, py);
-        box.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(160)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        box.animate().alpha(1f).translationY(0f).setDuration(150)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).start();
+    }
+
+    /** 菜单方块里的线条图标，画在方块正中，24dp 大小，线宽 1.8dp（和 QQ 面板里的图标同一路） */
+    private static final class Icon extends android.graphics.drawable.Drawable {
+        static final int RUBY = 0, POSTER = 1, MORE = 2;
+        private final int type;
+        private final float d;
+        private final android.graphics.Paint stroke = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint fill = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        Icon(int type, int color, float density) {
+            this.type = type; this.d = density;
+            stroke.setStyle(android.graphics.Paint.Style.STROKE);
+            stroke.setStrokeWidth(1.6f * density / 0.78f * 0.78f);
+            stroke.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            stroke.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            stroke.setColor(color);
+            fill.setColor(color);
+            fill.setTextAlign(android.graphics.Paint.Align.CENTER);
+            fill.setFakeBoldText(true);
+        }
+
+        @Override
+        public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float cx = b.exactCenterX(), cy = b.exactCenterY(), u = d;
+            switch (type) {
+                case RUBY: { // 汉字“字”上面带小字注音“じ”
+                    fill.setTextSize(9 * u);
+                    c.drawText("じ", cx, cy - 6 * u, fill);
+                    fill.setTextSize(17 * u);
+                    c.drawText("字", cx, cy + 11 * u, fill);
+                    break;
+                }
+                case POSTER: { // 图片框 + 山 + 太阳
+                    android.graphics.RectF r = new android.graphics.RectF(cx - 10 * u, cy - 11 * u, cx + 10 * u, cy + 11 * u);
+                    c.drawRoundRect(r, 4 * u, 4 * u, stroke);
+                    android.graphics.Path p = new android.graphics.Path();
+                    p.moveTo(cx - 10 * u, cy + 6 * u);
+                    p.lineTo(cx - 4 * u, cy);
+                    p.lineTo(cx + 1 * u, cy + 4 * u);
+                    p.lineTo(cx + 4 * u, cy + 1.5f * u);
+                    p.lineTo(cx + 10 * u, cy + 6 * u);
+                    c.drawPath(p, stroke);
+                    c.drawCircle(cx + 4 * u, cy - 5 * u, 2 * u, stroke);
+                    break;
+                }
+                default: { // 和歌词页底部“词”按钮一样：圆角框里一个“词”
+                    android.graphics.RectF r = new android.graphics.RectF(cx - 11 * u, cy - 11 * u, cx + 11 * u, cy + 11 * u);
+                    c.drawRoundRect(r, 6 * u, 6 * u, stroke);
+                    fill.setTextSize(13 * u);
+                    android.graphics.Paint.FontMetrics fm = fill.getFontMetrics();
+                    c.drawText("词", cx, cy - (fm.ascent + fm.descent) / 2, fill);
+                    break;
+                }
+            }
+        }
+
+        @Override public void setAlpha(int alpha) { stroke.setAlpha(alpha); fill.setAlpha(alpha); }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { stroke.setColorFilter(cf); fill.setColorFilter(cf); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     private static boolean isKanji(char c) {
