@@ -97,6 +97,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 }
                 if (pref(SettingsActivity.KEY_LYRIC_TITLE_RUBY)) {
                     controlRuby = true;
+                    RubyFix.on = pref(SettingsActivity.KEY_RUBY_FIX);
                     try { ControlRuby.initPlayer(lp.classLoader); } catch (Throwable t) { Log.w(TAG, "控件注音: " + t); }
                 }
             }
@@ -146,6 +147,8 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         }
         if (!furigana) { Log.i(TAG, "振假名已关闭"); return; }
         if (!skip("load")) hookLoad(cl);
+        if (!skip("wrap")) WordWrap.init(cl);
+        if (pref(SettingsActivity.KEY_RUBY_FIX)) { RubyFix.on = true; RubyFix.init(cl); }
         // 记下界面上的歌词控件：注音在后台算好后让它们重画一次（暂停时 QQ音乐 不会自己重画，注音就一直出不来）
         try {
             XposedBridge.hookAllConstructors(XposedHelpers.findClass("com.lyricengine.ui.base.BaseLyricView", cl), new XC_MethodHook() {
@@ -371,6 +374,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
 
     private static final java.util.Map<android.view.View, Boolean> lyricViews = new java.util.WeakHashMap<>();
     private static final Runnable REFRESH = () -> {
+        WordWrap.rewrapSplitWords(); // 注音算好了：之前把词拆到两行的句子重新折行
         List<android.view.View> vs;
         synchronized (lyricViews) { vs = new ArrayList<>(lyricViews.keySet()); }
         for (android.view.View v : vs) {
@@ -438,8 +442,10 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 if (controlRuby) ControlRuby.markMainSong(sig);
                 // 若播放进程后台切歌时已算好并写入共享缓存，直接复用，免去 1.5 秒等待和词典重载
                 List<String> cachedTexts = new ArrayList<>();
+                if (controlRuby) ControlRuby.syncFixState(RubyFix.on); // 第一次收到歌词时（此时才拿得到 App 的 files 目录）
                 if (controlRuby && ControlRuby.loadSongInto(lines, sentenceCache, cachedTexts)) {
                     songJapanese = true;
+                    rememberRoma(lines, romaLines);
                     currentSentences = cachedTexts;
                     pushRecent(cachedTexts);
                     songPending = false;
@@ -492,13 +498,33 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         return out;
     }
 
+    /**
+     * 按整首判断是否日文歌：只看歌词本身，不看开头的“歌名 - 歌手”行和作词作曲行
+     * （英文版的歌手名里有假名，如“YOASOBI (ヨアソビ)”，不能因此算成日文歌）。
+     * 含汉字或假名的行里带假名的占三成以上，并且这些行至少占全部歌词的两成（英文歌里偶尔一句日文不算）。
+     */
+    static boolean japaneseSong(List<Object[]> lines) {
+        int cjk = 0, kana = 0, all = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            Object o = lines.get(i)[0];
+            if (!(o instanceof String)) continue;
+            String t = (String) o;
+            if (t.trim().isEmpty()) continue;
+            if ((i < 3 && t.contains(" - ")) || Furigana.isCredit(t)) continue;
+            all++;
+            boolean k = Kana.looksJapanese(t);
+            if (k || Kana.hasKanji(t)) cjk++;
+            if (k) kana++;
+        }
+        return cjk > 0 && kana * 10 >= cjk * 3 && cjk * 5 >= all;
+    }
+
     static void annotateSong(List<Object[]> lines, List<Object[]> roma) {
         try {
             boolean byIndex = roma.size() == lines.size();
             List<String> texts = new ArrayList<>();
             int done = 0, fixed = 0, withRoma = 0;
             Furigana.romaMismatch = 0;
-            // 按整首判断是否日文歌：含汉字或假名的行里，带假名的占三成以上
             int cjk = 0, kana = 0;
             for (Object[] l : lines) {
                 String t = (String) l[0];
@@ -506,13 +532,14 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 if (k || Kana.hasKanji(t)) cjk++;
                 if (k) kana++;
             }
-            boolean jp = cjk > 0 && kana * 10 >= cjk * 3;
+            boolean jp = japaneseSong(lines);
             NameLookup.load();
             Furigana.pendingWords.get().clear();
             final java.util.Map<String, String> lineRoma = new java.util.HashMap<>(); // 每句用到的罗马音（查到新词后重算用）
             List<String> who = new ArrayList<>();   // 要现场查读音的人名
             List<Integer> nameLines = new ArrayList<>(); // 含人名的行（标题行、作词作曲行），查到后重算
             songJapanese = jp;
+            songRoma.clear();
             for (int i = 0; i < lines.size(); i++) {
                 String text = (String) lines.get(i)[0];
                 long start = (Long) lines.get(i)[1];
@@ -542,7 +569,9 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     if (dash > 0) {
                         for (String n : NameLookup.candidates(text.substring(dash + 3))) if (!who.contains(n)) who.add(n);
                         nameLines.add(i);
-                        sentenceCache.put(text, titleLine(text, dash));
+                        List<Furigana.Ruby> tl = titleLine(text, dash);
+                        Furigana.rawCache.put(text, tl);
+                        sentenceCache.put(text, RubyFix.apply(text, tl));
                         done++;
                         continue;
                     }
@@ -551,12 +580,13 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 // 署名行除外：职务名常是简体（“词：内澤崇仁”），只标冒号后面名单里的日文人名，不受影响
                 if (!Furigana.isCredit(text) && !Kana.looksJapanese(text) && Kana.hasChineseOnly(text)) { sentenceCache.put(text, Collections.emptyList()); continue; }
                 lineRoma.put(text, r == null ? "" : r);
+                songRoma.put(text, r == null ? "" : r);
                 List<Furigana.Ruby> rb = Furigana.annotate(text, r, true);
                 if (r != null) {
                     withRoma++;
                     // 只为统计“校正了几句”再算一遍无罗马音的结果；这一遍记下的待查词不算（这句有罗马音，不用查）
                     java.util.Set<String> keep = new java.util.HashSet<>(Furigana.pendingWords.get());
-                    List<Furigana.Ruby> plain = Furigana.annotate(text, null, true);
+                    List<Furigana.Ruby> plain = Furigana.annotateRaw(text, null, true);
                     Furigana.pendingWords.get().retainAll(keep);
                     if (!plain.toString().equals(rb.toString())) fixed++;
                 }
@@ -694,26 +724,77 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         return Collections.emptyList();
     }
 
+    /** 当前这首歌每句对应的罗马音（没有为空串）；注音纠错重算一句时用 */
+    private static final Map<String, String> songRoma = Collections.synchronizedMap(new java.util.HashMap<>());
+
+    /** 命中共享缓存、没走整首注音时，也把每句的罗马音记下来（按开始时间对应，和整首注音的规则一样） */
+    private static void rememberRoma(List<Object[]> lines, List<Object[]> roma) {
+        songRoma.clear();
+        if (roma.isEmpty()) return;
+        boolean byIndex = roma.size() == lines.size();
+        for (int i = 0; i < lines.size(); i++) {
+            long start = (Long) lines.get(i)[1];
+            String r = null;
+            if (byIndex && Math.abs((Long) roma.get(i)[1] - start) < 1500) r = (String) roma.get(i)[0];
+            else {
+                long best = 2000;
+                for (Object[] x : roma) {
+                    long d = Math.abs((Long) x[1] - start);
+                    if (d < best) { best = d; r = (String) x[0]; }
+                }
+            }
+            if (r != null) songRoma.put((String) lines.get(i)[0], r);
+        }
+    }
+
+    /** 用户在“注音纠错”里改了这一句：按改后的读音重算这一句，刷新歌词页和播放控件。在注音线程里调用。 */
+    static void fixChanged(String line) {
+        List<Furigana.Ruby> raw = Furigana.rawCache.get(line);
+        if (raw == null) {
+            // 没有原始结果（命中共享缓存、或缓存已淘汰）：带上这句的罗马音重算
+            String r = songRoma.get(line);
+            raw = Furigana.annotate(line, r == null || r.isEmpty() ? null : r, !Boolean.FALSE.equals(songJapanese));
+            scheduleRelease();
+        } else raw = RubyFix.apply(line, raw);
+        sentenceCache.put(line, raw);
+        lineCache.clear();
+        if (controlRuby) ControlRuby.save(recentSongs, sentenceCache);
+        refreshLyrics();
+    }
+
+    /** 整句的注音（折行用：看折行点有没有落在词中间）；还没算好返回 null */
+    static List<Furigana.Ruby> wholeRubies(String sentence) {
+        return sentence == null ? null : sentenceCache.get(sentence);
+    }
+
     /** 在整首注音的结果里找这一行（整句，或折行后的一部分）；找不到返回 null。 */
     private static List<Furigana.Ruby> fromSongs(String line) {
         List<Furigana.Ruby> r = sentenceCache.get(line);
         if (r == null) {
-            // 折行后的一部分：在最近加载的几份歌词的句子里找
+            // 折行后的一部分：在最近加载的几份歌词的句子里找。同一首歌里优先找以它开头或结尾的句子
+            // （折行切出来的头尾两半），找不到再找中间含有它的；否则“日も”会被认成别的句子里的“一日も”
             search:
-            for (List<String> song : recentSongs) for (String s : song) {
-                int off = s.indexOf(line);
-                if (off < 0 || s.length() == line.length()) continue;
+            for (List<String> song : recentSongs) for (int pass = 0; pass < 2; pass++) for (String s : song) {
+                if (s.length() == line.length()) continue;
+                int off;
+                if (pass == 0) off = s.startsWith(line) ? 0 : s.endsWith(line) ? s.length() - line.length() : -1;
+                else off = s.indexOf(line);
+                if (off < 0) continue;
                 List<Furigana.Ruby> whole = sentenceCache.get(s);
                 if (whole == null) continue;
                 List<Furigana.Ruby> part = new ArrayList<>();
                 for (Furigana.Ruby x : whole) {
                     if (x.start >= off && x.end <= off + line.length())
                         part.add(new Furigana.Ruby(x.start - off, x.end - off, x.reading));
-                    else if (x.parts != null && x.start < off + line.length() && x.end > off)
-                        // 折行正好把一个词切开：这一半里放得下的各段照原样标
-                        for (Furigana.Ruby y : x.parts)
-                            if (y.start >= off && y.end <= off + line.length())
-                                part.add(new Furigana.Ruby(y.start - off, y.end - off, y.reading));
+                    else if (x.start < off + line.length() && x.end > off) {
+                        // 折行正好把一个词切开：分段读音对得上整词读音，这一半里放得下的各段照标；
+                        // 对不上（熟字訓 今日 きょう 不能拆成 今+日）就两半都不标。一般折行会避开词（见 WordWrap），只有避不开时才会这样
+                        List<Furigana.Ruby> ps = Furigana.alignedParts(x);
+                        if (ps != null)
+                            for (Furigana.Ruby y : ps)
+                                if (y.start >= off && y.end <= off + line.length())
+                                    part.add(new Furigana.Ruby(y.start - off, y.end - off, y.reading));
+                    }
                 }
                 r = part;
                 break search;

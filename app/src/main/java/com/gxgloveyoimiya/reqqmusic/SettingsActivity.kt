@@ -146,6 +146,7 @@ class SettingsActivity : LocalizedActivity() {
         const val PREFS = "settings"
         const val KEY_CHECK_UPDATE = "check_update"
         const val KEY_FURIGANA = "furigana"
+        const val KEY_RUBY_FIX = "ruby_fix"
         const val KEY_MATCH_GUARD = "match_guard"
         const val KEY_MATCH_MANUAL = "match_manual"
         const val KEY_MATCH_ALL = "match_all"
@@ -214,6 +215,7 @@ private fun openUrl(context: Context, url: String) {
 /** 功能页的开关（键、默认值），主页的“已开启功能”按它计数。 */
 private val FEATURES = listOf(
     SettingsActivity.KEY_FURIGANA to true,
+    SettingsActivity.KEY_RUBY_FIX to false,
     SettingsActivity.KEY_MATCH_GUARD to false,
     SettingsActivity.KEY_MATCH_MANUAL to false,
     SettingsActivity.KEY_MATCH_ALL to false,
@@ -548,6 +550,8 @@ private fun FeaturesPage(title: String, prefs: SharedPreferences, enabledCount: 
             Group {
                 PrefSwitch(prefs, SettingsActivity.KEY_FURIGANA, true, MiuixIcons.Regular.Notes,
                     R.string.pref_furigana, R.string.pref_furigana_summary, onChange)
+                PrefSwitch(prefs, SettingsActivity.KEY_RUBY_FIX, false, MiuixIcons.Regular.Edit,
+                    R.string.pref_ruby_fix, R.string.pref_ruby_fix_summary, onChange)
                 var lyricTitle by remember { mutableStateOf(prefs.getBoolean(SettingsActivity.KEY_LYRIC_TITLE, false)) }
                 SwitchPreference(
                     title = stringResource(R.string.pref_lyric_title),

@@ -92,6 +92,16 @@ public final class Kana {
     }
 
     /** 片假名转平假名（ー 等保持不变）。 */
+    public static String toKatakana(String s) {
+        StringBuilder b = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= 0x3041 && c <= 0x3096) c = (char) (c + 0x60);
+            b.append(c);
+        }
+        return b.toString();
+    }
+
     public static String toHiragana(String s) {
         StringBuilder b = new StringBuilder(s.length());
         for (int i = 0; i < s.length(); i++) {
@@ -195,7 +205,8 @@ public final class Kana {
 
     /** 罗马音规范化：统一拼写方式并合并长音，用来判断两个读音是否其实相同。 */
     public static String canon(String r) {
-        String s = r.toLowerCase();
+        // 促音写不写（ippo / ipo）不算不同
+        String s = r.toLowerCase().replace("tch", "ch").replaceAll("([bcdfghjkmpqrstvwxz])\\1", "$1");
         // づ/ぢ 罗马音常写成 zu/ji（つづく → tsuzuku），和 du/di 视为同一个音
         s = s.replace("dzu", "zu").replace("du", "zu").replace("di", "ji");
         s = s.replace("shi", "si").replace("chi", "ti").replace("tsu", "tu").replace("fu", "hu").replace("ji", "zi")
@@ -221,7 +232,12 @@ public final class Kana {
             }
             if (c >= 'a' && c <= 'z') b.append(c);
         }
-        return b.toString();
+        // QQ音乐 有些歌的罗马音是拼音式写法（xi し、qi ち、cu つ、xia しゃ、qiyo ちょ、wu う、yi い），
+        // 平文式里不会出现这些字母组合，整行换成平文式再对齐
+        return b.toString()
+                .replaceAll("xiy?a", "sha").replaceAll("xiy?u", "shu").replaceAll("xiy?o", "sho").replace("xi", "shi")
+                .replaceAll("qiy?a", "cha").replaceAll("qiy?u", "chu").replaceAll("qiy?o", "cho").replace("qi", "chi")
+                .replace("cu", "tsu").replace("wu", "u").replace("yi", "i");
     }
 
     /** 一段平假名对应的罗马音正则（允许长音、は/へ/を 等多种写法）。 */
@@ -230,7 +246,9 @@ public final class Kana {
         char prevVowel = 0;
         for (int i = 0; i < hira.length(); ) {
             char c = hira.charAt(i);
-            if (c == 'っ') { p.append("[a-z]?"); i++; continue; }
+            // 促音：罗马音多写成双辅音（ippo、itchi），也有不写的（ipo）。只在后面还跟着辅音时才吃掉一个辅音，
+            // 否则会把下一拍的辅音吃掉（ipo 被读成 い＋っ＋お）
+            if (c == 'っ') { p.append("(?:[bcdfghjkmprstvwz](?=[bcdfghjkmprstvwyz])|)"); i++; continue; }
             if (c == 'ー') { p.append("[aiueo-]*"); i++; continue; }
             // ん：罗马音写 n 或 nn。第二个 n 后面若跟元音/y，它其实是下一个音节（ちゃん なに → chan nani）的开头，
             // 不能被 ん 吃掉，否则后面的读音整体错位（何 被标成 あに）

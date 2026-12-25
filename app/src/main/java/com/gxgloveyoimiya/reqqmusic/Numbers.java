@@ -110,7 +110,7 @@ final class Numbers {
             return new String[]{b.toString(), null};
         }
         long v = Long.parseLong(digits);
-        if (v == 0) return new String[]{"ぜろ", null};
+        if (v == 0) return new String[]{next == '時' ? "れい" : "ぜろ", null}; // ０時 れいじ
         String num = value(v);
         int last = (int) (v % 10);
 

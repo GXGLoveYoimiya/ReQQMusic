@@ -56,6 +56,8 @@ final class MatchUi {
     private static final ExecutorService COVER_IO = Executors.newFixedThreadPool(4);
     private static final LruCache<String, Bitmap> COVERS = new LruCache<>(60);
     private static final int GREEN = 0xFF1ECF73;
+    static final int GREEN_SOFT = 0x401ECF73;
+    static final int GREEN_TEXT = GREEN;
     /** 列表里标“时长一致”的误差：在线时长按整秒给，2 秒内算同一个版本 */
     private static final long SAME_MS = 2_000;
 
@@ -64,7 +66,7 @@ final class MatchUi {
     }
 
     /** 配色 */
-    private static final class Pal {
+    static final class Pal {
         final int bg, card, text, sub, hint, field, divider, selected;
         Pal(boolean night) {
             bg = night ? 0xFF1C1C1E : 0xFFFFFFFF;
@@ -78,22 +80,26 @@ final class MatchUi {
         }
     }
 
-    private static boolean night(Activity a) {
+    static boolean night(Activity a) {
         return (a.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    static int dpOf(Activity a, float v) {
+        return dp(a, v);
     }
 
     private static int dp(Activity a, float v) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, a.getResources().getDisplayMetrics()));
     }
 
-    private static GradientDrawable round(int color, float radiusPx) {
+    static GradientDrawable round(int color, float radiusPx) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
         d.setCornerRadius(radiusPx);
         return d;
     }
 
-    private static TextView text(Activity a, float sp, int color, boolean bold) {
+    static TextView text(Activity a, float sp, int color, boolean bold) {
         TextView t = new TextView(a);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
@@ -136,7 +142,7 @@ final class MatchUi {
     }
 
     /** 底部面板外壳（与匹配面板相同的圆角、遮罩和动画） */
-    private static Dialog sheet(Activity a, View root) {
+    static Dialog sheet(Activity a, View root) {
         Dialog dlg = new Dialog(a);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         FrameLayout wrap = new FrameLayout(a);
@@ -154,7 +160,7 @@ final class MatchUi {
         return dlg;
     }
 
-    private static LinearLayout sheetRoot(Activity a, Pal p) {
+    static LinearLayout sheetRoot(Activity a, Pal p) {
         LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
@@ -167,7 +173,7 @@ final class MatchUi {
     }
 
     /** 卡片里的小按钮：filled = 绿底白字，否则为浅底 */
-    private static TextView pill(Activity a, Pal p, String label, boolean filled, int textColor) {
+    static TextView pill(Activity a, Pal p, String label, boolean filled, int textColor) {
         TextView b = text(a, 14, filled ? Color.WHITE : textColor, filled);
         b.setText(label);
         b.setGravity(Gravity.CENTER);
@@ -286,7 +292,7 @@ final class MatchUi {
         dlg.show();
     }
 
-    private static void addPill(Activity a, LinearLayout row, TextView b) {
+    static void addPill(Activity a, LinearLayout row, TextView b) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(a, 34));
         if (row.getChildCount() > 0) lp.leftMargin = dp(a, 8);
         row.addView(b, lp);

@@ -119,6 +119,35 @@ final class ControlRuby {
         }
     }
 
+    /**
+     * 共享缓存里存的是套过用户修改（注音纠错）的注音。纠错开关和上次启动时不一样时整个清掉，
+     * 免得关了纠错还显示改过的读音（或开了却不显示）。主进程启动时调用。
+     */
+    private static volatile boolean fixStateSynced;
+
+    static void syncFixState(boolean fixOn) {
+        if (fixStateSynced) return;
+        fixStateSynced = true;
+        try {
+            File f = file();
+            File mark = new File(f.getParentFile(), "reqqmusic_ruby_fix_state");
+            String now = fixOn ? "1" : "0";
+            String was = mark.exists() ? new String(Files.readAllBytes(mark.toPath()), StandardCharsets.UTF_8).trim() : "0";
+            if (now.equals(was)) return;
+            synchronized (SAVE_LOCK) {
+                try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(new File(f.getPath() + ".lock").toPath(),
+                        java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+                     java.nio.channels.FileLock ignored = ch.lock()) {
+                    if (f.exists() && !f.delete()) return;
+                }
+            }
+            Files.write(mark.toPath(), now.getBytes(StandardCharsets.UTF_8));
+            Log.i(Hook.TAG, "注音纠错开关已变，清空共享注音缓存");
+        } catch (Throwable t) {
+            Log.w(Hook.TAG, "控件注音：清缓存失败 " + t);
+        }
+    }
+
     /** 主进程收到新歌歌词时立刻打个标记，避免播放进程重复加载词典。 */
     static void markMainSong(String sig) {
         try {
@@ -149,15 +178,7 @@ final class ControlRuby {
      */
     static boolean loadSongInto(List<Object[]> lines, Map<String, List<Furigana.Ruby>> sentenceCache, List<String> outTexts) {
         try {
-            int cjk = 0, kana = 0;
-            for (Object[] l : lines) {
-                String t = (String) l[0];
-                boolean k = Kana.looksJapanese(t);
-                if (k || Kana.hasKanji(t)) cjk++;
-                if (k) kana++;
-            }
-            boolean jp = cjk > 0 && kana * 10 >= cjk * 3;
-            if (!jp) return false;
+            if (!Hook.japaneseSong(lines)) return false;
 
             if (!songAlreadyCached(lines)) return false;
             Map<String, String> m = currentTable();
@@ -167,7 +188,7 @@ final class ControlRuby {
                 String t = (String) l[0];
                 outTexts.add(t);
                 String enc = m.get(t);
-                if (enc != null) sentenceCache.put(t, decode(enc, partsTable.get(t)));
+                if (enc != null) sentenceCache.put(t, RubyFix.apply(t, decode(enc, partsTable.get(t))));
                 // 缓存里没有、但可能需要注音的行不写空结果，显示时由 App 按需补算
                 else if (!Kana.hasRubyTarget(t)) sentenceCache.put(t, Collections.emptyList());
             }
@@ -700,6 +721,14 @@ final class ControlRuby {
         return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
     }
 
+    /** 拼音文字的字母：拉丁字母（含 é ñ ü ß 等）、西里尔字母、希腊字母 */
+    private static boolean isAlphaLetter(char c) {
+        if (c < 0x80) return isAsciiLetter(c);
+        if (!Character.isLetter(c)) return false;
+        Character.UnicodeScript sc = Character.UnicodeScript.of(c);
+        return sc == Character.UnicodeScript.LATIN || sc == Character.UnicodeScript.CYRILLIC || sc == Character.UnicodeScript.GREEK;
+    }
+
     private static boolean isKanjiChar(char c) {
         return (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0x3400 && c <= 0x4DBF) || c == '々';
     }
@@ -866,9 +895,10 @@ final class ControlRuby {
             char prev = line.charAt(rs - 1);
             char next = line.charAt(re);
             if (wideSpace || PUNCT_AFTER.indexOf(prev) >= 0) cost -= 1.8f;
-            if ("」』）)".indexOf(next) >= 0) cost += 6.0f;
-            else if (quoteDepth > 0) cost += 4.0f;
-            if (isAsciiLetter(prev) && isAsciiLetter(next)) cost += 2.5f;
+            // 括号内侧的空格（“「 あの人は… 」”）不切：否则右括号会落到下一段开头，左括号留在上一段末尾
+            if ("」』）)】".indexOf(next) >= 0 || "「『（(【".indexOf(prev) >= 0) continue;
+            if (quoteDepth > 0) cost += 4.0f;
+            if (isAlphaLetter(prev) && isAlphaLetter(next)) cost += 2.5f;
             spaceCands.add(new CutCand(rs, re, cost, 2.0f));
         }
         return solveNWaySplit(line, ts, te, spaceCands, 2.0f, REMOTE_MAX_WIDTH_JP);
@@ -962,19 +992,58 @@ final class ControlRuby {
     private static final java.util.HashSet<String> EN_CLAUSE_START = new java.util.HashSet<>(java.util.Arrays.asList(
             "and", "but", "or", "so", "yet", "because", "cause", "when", "while", "where",
             "if", "though", "although", "until", "til", "unless", "before", "after", "since",
-            "that", "which", "who", "whom", "whose", "what", "how", "why", "then", "than", "as"
+            "that", "which", "who", "whom", "whose", "what", "how", "why", "then", "than", "as",
+            // 法
+            "et", "mais", "ou", "donc", "car", "quand", "lorsque", "lorsqu", "qu", "puisqu", "parce", "puisque", "si", "comme", "que", "qui", "où", "alors",
+            // 西
+            "y", "pero", "o", "porque", "cuando", "mientras", "donde", "aunque", "hasta", "quien", "como", "pues", "entonces", "ni",
+            // 葡
+            "e", "mas", "quando", "enquanto", "onde", "se", "embora", "quem", "então", "nem",
+            // 意
+            "ma", "perché", "mentre", "dove", "finché", "che", "chi", "come", "poi", "allora",
+            // 德
+            "und", "aber", "oder", "denn", "weil", "wenn", "als", "während", "wo", "ob", "obwohl", "bis", "dass", "doch", "sondern", "bevor", "nachdem",
+            // 俄、乌
+            "и", "но", "а", "или", "потому", "когда", "пока", "где", "если", "хотя", "что", "чтобы", "как", "кто", "который", "которая", "которые", "ведь", "тогда",
+            "і", "й", "але", "або", "коли", "якщо", "що", "щоб", "як", "хто", "де"
     ));
     private static final java.util.HashSet<String> EN_PREP_START = new java.util.HashSet<>(java.util.Arrays.asList(
             "in", "on", "at", "to", "for", "with", "from", "into", "onto", "over", "under",
             "through", "across", "about", "around", "without", "within", "between", "behind",
-            "beyond", "beneath", "beside", "above", "below", "against", "toward", "towards", "like"
+            "beyond", "beneath", "beside", "above", "below", "against", "toward", "towards", "like",
+            "dans", "sur", "sous", "avec", "pour", "sans", "vers", "chez", "contre", "entre", "depuis", "pendant", "malgré",
+            "en", "con", "para", "por", "sin", "sobre", "bajo", "hacia", "desde",
+            "em", "com", "sem", "até", "no", "na", "nos", "nas",
+            "per", "senza", "su", "tra", "fra", "verso", "dentro", "sopra", "sotto", "nel", "nella",
+            "auf", "mit", "für", "ohne", "über", "unter", "durch", "gegen", "nach", "bei", "von", "aus", "zwischen", "hinter", "vor",
+            "в", "во", "на", "с", "со", "для", "без", "под", "над", "через", "из", "от", "до", "по", "про", "перед", "за", "между",
+            "у", "з", "під"
     ));
     private static final java.util.HashSet<String> EN_BIND_PREV = new java.util.HashSet<>(java.util.Arrays.asList(
             "a", "an", "the", "my", "your", "his", "her", "its", "our", "their",
             "this", "that", "these", "those", "to", "of", "in", "on", "at", "for",
             "with", "by", "from", "into", "no", "not", "very", "so", "too", "as",
             "dont", "cant", "wont", "im", "youre", "were", "theyre", "its", "hes", "shes",
-            "ill", "youll", "ive", "youve", "id", "youd", "isnt", "arent", "wasnt", "werent"
+            "ill", "youll", "ive", "youve", "id", "youd", "isnt", "arent", "wasnt", "werent",
+            // 法：冠词、物主、主语/宾语代词、介词
+            "le", "la", "les", "un", "une", "des", "du", "de", "au", "aux", "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses",
+            "notre", "votre", "leur", "je", "tu", "il", "elle", "nous", "vous", "ils", "elles", "ne", "me", "te", "se", "ce", "cette", "ces",
+            "dans", "sur", "avec", "pour", "sans", "à", "en", "y", "qui", "que",
+            // 西
+            "el", "los", "las", "una", "unos", "unas", "del", "al", "mi", "mis", "tus", "su", "sus", "nuestro", "nos", "lo", "le", "les",
+            "con", "para", "por", "sin", "muy", "más", "este", "esta", "ese", "esa",
+            // 葡
+            "o", "os", "as", "um", "uma", "do", "da", "dos", "das", "ao", "meu", "minha", "teu", "tua", "seu", "sua", "lhe", "não",
+            "em", "na", "com", "sem", "muito", "esse", "essa",
+            // 意
+            "il", "lo", "gli", "uno", "di", "della", "alla", "mio", "mia", "tuo", "suo", "mi", "ti", "si", "ci", "vi", "non", "nel", "per", "senza", "molto", "questo", "questa",
+            // 德
+            "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "mein", "meine", "dein", "deine", "sein", "seine",
+            "ich", "du", "er", "sie", "es", "wir", "ihr", "zu", "nicht", "im", "am", "auf", "mit", "für", "von", "vom", "zum", "zur", "sehr",
+            // 俄、乌
+            "не", "ни", "я", "ты", "он", "она", "мы", "вы", "они", "мой", "моя", "моё", "мои", "твой", "твоя", "твоё", "твои", "его", "её", "наш", "ваш",
+            "в", "во", "на", "с", "со", "к", "ко", "по", "о", "об", "у", "за", "из", "от", "до", "для", "без", "под", "над", "это", "этот", "эта",
+            "ти", "мій", "твій", "з"
     ));
 
     private static boolean looksEnglishLine(String s) {
@@ -984,7 +1053,7 @@ final class ControlRuby {
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
             if (c >= 0xAC00 && c <= 0xD7AF) return false; // 排除韩文
-            if (isAsciiLetter(c)) letters++;
+            if (isAlphaLetter(c)) letters++;
         }
         return letters >= 2;
     }
@@ -1011,12 +1080,22 @@ final class ControlRuby {
                 || t.startsWith("performed by ");
     }
 
+    /** 词里有撇号时，取撇号后（tail）或撇号前（head）那部分的小写字母；没有撇号返回空串 */
+    private static String elided(String s, int from, int to, boolean tail) {
+        int ap = -1;
+        for (int i = from; i < to; i++) {
+            char c = s.charAt(i);
+            if (c == '\'' || c == '\u2019') { ap = i; if (!tail) break; }
+        }
+        if (ap < 0) return "";
+        return tail ? extractWordClean(s, ap + 1, to) : extractWordClean(s, from, ap);
+    }
+
     private static String extractWordClean(String s, int from, int to) {
         StringBuilder sb = new StringBuilder(to - from);
         for (int i = from; i < to; i++) {
             char c = s.charAt(i);
-            if (c >= 'A' && c <= 'Z') sb.append((char) (c + 32));
-            else if (c >= 'a' && c <= 'z') sb.append(c);
+            if (Character.isLetter(c)) sb.append(Character.toLowerCase(c)); // 撇号等去掉：don't → dont，l'amour → lamour
         }
         return sb.toString();
     }
@@ -1056,6 +1135,7 @@ final class ControlRuby {
             float cost = 0f;
             char prev = line.charAt(rs - 1);
             char next = line.charAt(re);
+            if (")]）」』】".indexOf(next) >= 0 || "([（「『【".indexOf(prev) >= 0) continue; // 括号内侧的空格不切
             boolean hasPunct = ",.!?;:…—–-)]”\"".indexOf(prev) >= 0;
             if (hasPunct) {
                 cost -= 4.5f;
@@ -1068,10 +1148,14 @@ final class ControlRuby {
                 String prevWord = extractWordClean(line, pwStart, rs);
                 String nextWord = extractWordClean(line, re, nwEnd);
 
-                if (EN_CLAUSE_START.contains(nextWord)) cost -= 2.2f;
+                // 法语、意大利语的省音：d'un、l'amour 看撇号后面的词；qu'on、c'est 看撇号前面的词
+                String prevTail = elided(line, pwStart, rs, true);
+                String nextHead = elided(line, re, nwEnd, false);
+
+                if (EN_CLAUSE_START.contains(nextWord) || EN_CLAUSE_START.contains(nextHead)) cost -= 2.2f;
                 else if (EN_PREP_START.contains(nextWord)) cost -= 1.0f;
 
-                if (EN_BIND_PREV.contains(prevWord)) cost += 3.5f;
+                if (EN_BIND_PREV.contains(prevWord) || EN_BIND_PREV.contains(prevTail)) cost += 4.5f;
             }
 
             if (")]）」』".indexOf(next) >= 0) cost += 6.0f;
@@ -1198,7 +1282,7 @@ final class ControlRuby {
             if (k) kana++;
             if (looksEnglishLine(t)) en++;
         }
-        boolean isJp = (cjk > 0 && kana * 10 >= cjk * 3);
+        boolean isJp = cjk > 0 && kana * 10 >= cjk * 3 && cjk * 5 >= total; // 和 Hook.japaneseSong 一致
         boolean isEn = !isJp && (en >= 3 && total > 0 && en * 10 >= total * 5);
         // 中文歌：含汉字的行占三成以上、假名很少（韩文歌没有汉字，不会算进来）
         boolean isZh = !isJp && !isEn && cjk > 0 && cjk * 10 >= total * 3;
@@ -1239,7 +1323,7 @@ final class ControlRuby {
 
         Object copyK = lyricCls.getConstructor(lyricCls).newInstance(origK);
         XposedHelpers.setObjectField(copyK, "e", new java.util.concurrent.CopyOnWriteArrayList<>(out));
-        Log.i(Hook.TAG, "控件歌词：" + (isJp ? "日文" : isZh ? "中文" : "英文") + "长句拆分 " + splitCount + " 句（" + origList.size() + " → " + out.size() + " 句）");
+        Log.i(Hook.TAG, "控件歌词：" + (isJp ? "日文" : isZh ? "中文" : "拼音文字") + "长句拆分 " + splitCount + " 句（" + origList.size() + " → " + out.size() + " 句）");
         return copyK;
     }
 

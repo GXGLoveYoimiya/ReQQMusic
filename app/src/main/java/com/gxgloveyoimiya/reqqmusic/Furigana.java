@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -60,6 +61,191 @@ public final class Furigana {
         java.util.zip.ZipEntry e = apk.getEntry(path);
         if (e == null) throw new java.io.IOException("APK 里没有 " + path + " (" + modulePath + ")");
         return new java.io.BufferedInputStream(apk.getInputStream(e));
+    }
+
+    /** 歌词里常见的“当て字”读法（词典里没有）：注音纠错时列在候选的后面 */
+    private static final Map<String, String[]> LYRIC_READINGS = new java.util.HashMap<>();
+    static {
+        String[][] t = {
+            {"運命", "さだめ"}, {"宿命", "さだめ"}, {"本気", "まじ"}, {"宇宙", "そら"}, {"天空", "そら"}, {"地球", "ほし"},
+            {"惑星", "ほし"}, {"未来", "あす"}, {"明日", "あす", "あした"}, {"永遠", "とわ"}, {"瞬間", "とき"}, {"時間", "とき"},
+            {"時代", "とき"}, {"刹那", "とき"}, {"理由", "わけ"}, {"現在", "いま"}, {"今", "いま"}, {"強敵", "とも"}, {"友達", "とも"},
+            {"故郷", "ふるさと"}, {"真実", "ほんとう", "まこと"}, {"本当", "ほんと"}, {"記憶", "おもいで"}, {"想い出", "おもいで"},
+            {"心", "こころ"}, {"心臓", "こころ"}, {"夢", "ゆめ"}, {"世界", "せかい"},
+            {"人生", "みち"}, {"道程", "みち"}, {"約束", "やくそく"},
+            {"少女", "おとめ"}, {"乙女", "おとめ"}, {"女", "ひと"}, {"男", "ひと"}, {"貴方", "あなた"}, {"貴女", "あなた"},
+            {"大人", "おとな"}, {"子供", "こども"}, {"一人", "ひとり"}, {"二人", "ふたり"}, {"景色", "けしき"}, {"日々", "ひび"},
+            {"希望", "ひかり"}, {"光", "ひかり"}, {"闇", "やみ"}, {"孤独", "ひとり"}, {"終焉", "おわり"}, {"結末", "おわり"},
+            {"未練", "みれん"}, {"感情", "こころ"}, {"言葉", "ことば"}, {"音", "おと"}, {"声", "こえ"}, {"涙", "なみだ"},
+        };
+        for (String[] r : t) LYRIC_READINGS.put(r[0], java.util.Arrays.copyOfRange(r, 1, r.length));
+    }
+
+    /**
+     * 注音纠错用：词典里这几个字（line 的 [start, end)）可能的读音，平假名，常用的在前。
+     * 先查正好是这几个字的词条，再查带上后面送假名的词条（染め → そ），最后单字词条拼起来。
+     */
+    static List<String> candidates(String line, int start, int end) {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        try {
+            com.atilika.kuromoji.trie.DoubleArrayTrie trie = trie();
+            com.atilika.kuromoji.dict.TokenInfoDictionary dict = dict();
+            String surf = line.substring(start, end);
+            // 1. 正好是这几个字
+            addReadings(trie, dict, surf, "", out);
+            // 2. 带上后面的送假名（最多 4 个假名）
+            int k = end;
+            while (k < line.length() && k - end < 4 && Kana.isKana(line.charAt(k))) {
+                k++;
+                addReadings(trie, dict, line.substring(start, k), line.substring(end, k), out);
+            }
+            // 3. 几个字查不到整词时，每个字最常用的读音拼起来
+            if (end - start > 1 && out.isEmpty()) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = start; i < end && sb != null; i++) {
+                    java.util.LinkedHashSet<String> one = new java.util.LinkedHashSet<>();
+                    addReadings(trie, dict, line.substring(i, i + 1), "", one);
+                    if (one.isEmpty()) sb = null; else sb.append(one.iterator().next());
+                }
+                if (sb != null) out.add(sb.toString());
+            }
+        } catch (Throwable t) {
+            android.util.Log.w(Hook.TAG, "注音纠错：查候选读音失败 " + t);
+        }
+        // 歌词常见的当て字读法放在词典读音后面
+        String[] extra = LYRIC_READINGS.get(line.substring(start, end));
+        List<String> l = new ArrayList<>(out);
+        if (l.size() > 12) l = new ArrayList<>(l.subList(0, 12));
+        if (extra != null) for (String e : extra) { String h = Kana.toHiragana(e); if (!l.contains(h)) l.add(h); }
+        return l;
+    }
+
+    private static Object field(Object o, String name) throws Exception {
+        for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
+            try {
+                java.lang.reflect.Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(o);
+            } catch (NoSuchFieldException ignored) {
+            }
+        }
+        throw new NoSuchFieldException(name);
+    }
+
+    private static com.atilika.kuromoji.trie.DoubleArrayTrie trie() throws Exception {
+        return (com.atilika.kuromoji.trie.DoubleArrayTrie) field(field(tokenizer(), "viterbiBuilder"), "trie");
+    }
+
+    private static com.atilika.kuromoji.dict.TokenInfoDictionary dict() throws Exception {
+        return (com.atilika.kuromoji.dict.TokenInfoDictionary) field(field(tokenizer(), "viterbiBuilder"), "dictionary");
+    }
+
+    private static final String[] TAILS = {"く", "う", "る", "す", "つ", "む", "ぶ", "ぐ", "ぬ", "い", "き", "える", "ける", "める", "れる", "げる", "せる", "てる", "ねる", "べる", "じる", "しい"};
+    private static final String DAKU_FROM = "かきくけこさしすせそたちつてとはひふへほ", DAKU_TO = "がぎぐげござじずぜぞだぢづでどばびぶべぼ";
+
+    /**
+     * 没有分段的整词注音（运命 うんめい、闇夜 やみよ）按每个字的词典读音拆到每个字上（う ん/め い 这种按字对齐），
+     * 让注音纠错只改其中一个字、折行切开词时能保留其余字的注音。允许连浊（夜 よ→ぞ 不在内，只清→浊）、促音（学 がく→がっ）。
+     * 熟字訓（今日 きょう）拆不开，保持不拆。
+     */
+    static List<Ruby> withCharParts(String line, List<Ruby> in) {
+        List<Ruby> out = null;
+        for (int i = 0; i < in.size(); i++) {
+            Ruby r = in.get(i);
+            if (r.parts != null || r.end - r.start < 2 || r.end > line.length() || r.reading.length() < r.end - r.start) continue;
+            String surf = line.substring(r.start, r.end);
+            if (!allKanji(surf)) continue;
+            List<Ruby> ps;
+            try {
+                ps = splitByChar(surf, r.start, r.reading);
+            } catch (Throwable t) {
+                return in;
+            }
+            if (ps == null) continue;
+            if (out == null) out = new ArrayList<>(in);
+            out.set(i, new Ruby(r.start, r.end, r.reading, ps));
+        }
+        return out == null ? in : out;
+    }
+
+    private static List<Ruby> splitByChar(String surf, int base, String reading) throws Exception {
+        int n = surf.length();
+        List<List<String>> cand = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            char c = surf.charAt(i);
+            java.util.LinkedHashSet<String> one = new java.util.LinkedHashSet<>();
+            if (c == '々' && i > 0) one.addAll(cand.get(i - 1));
+            else {
+                addReadings(trie(), dict(), String.valueOf(c), "", one);
+                // 动词、形容词的训读（付く つ、会う あ、好き す）：带上常见送假名查，去掉送假名
+                for (String tail : TAILS) addReadings(trie(), dict(), c + tail, tail, one);
+            }
+            List<String> l = new ArrayList<>();
+            for (String x : one) {
+                if (x.isEmpty()) continue;
+                l.add(x);
+                int d = DAKU_FROM.indexOf(x.charAt(0));
+                if (i > 0 && d >= 0) l.add(DAKU_TO.charAt(d) + x.substring(1));
+                if (i > 0 && "はひふへほ".indexOf(x.charAt(0)) >= 0) l.add((char) (x.charAt(0) + 2) + x.substring(1)); // は→ぱ
+                char last = x.charAt(x.length() - 1);
+                if (i < n - 1 && x.length() >= 2 && "つくちき".indexOf(last) >= 0) l.add(x.substring(0, x.length() - 1) + "っ");
+            }
+            if (l.isEmpty()) return null;
+            cand.add(l);
+        }
+        // 找出能拼成整词读音的切法；有好几种时取各字读音都更常用（排位和最小）的那种
+        int[] best = dfs(reading, cand, 0, 0, new int[n], 0, new int[]{Integer.MAX_VALUE}, new int[1][]);
+        if (best == null) return null;
+        List<Ruby> ps = new ArrayList<>();
+        int at = 0;
+        for (int i = 0; i < n; i++) {
+            ps.add(new Ruby(base + i, base + i + 1, reading.substring(at, best[i])));
+            at = best[i];
+        }
+        return ps;
+    }
+
+    private static int[] dfs(String reading, List<List<String>> cand, int i, int pos, int[] ends, int score, int[] bestScore, int[][] best) {
+        if (i == cand.size()) {
+            if (pos == reading.length() && score < bestScore[0]) { bestScore[0] = score; best[0] = ends.clone(); }
+            return best[0];
+        }
+        List<String> l = cand.get(i);
+        for (int k = 0; k < l.size(); k++) {
+            String x = l.get(k);
+            if (!reading.startsWith(x, pos)) continue;
+            ends[i] = pos + x.length();
+            dfs(reading, cand, i + 1, pos + x.length(), ends, score + k, bestScore, best);
+        }
+        return best[0];
+    }
+
+    /** 查一个词面的所有词条，读音去掉结尾的送假名 tail 后加进 out（按词条成本从低到高，常用的在前） */
+    private static void addReadings(com.atilika.kuromoji.trie.DoubleArrayTrie trie, com.atilika.kuromoji.dict.TokenInfoDictionary dict,
+                                    String key, String tail, java.util.Set<String> out) {
+        int id = trie.lookup(key, 0, 0);
+        if (id <= 0) return;
+        int[] ids = dict.lookupWordIds(id);
+        Integer[] order = new Integer[ids.length];
+        for (int i = 0; i < ids.length; i++) order[i] = ids[i];
+        java.util.Arrays.sort(order, (x, y) -> Integer.compare(dict.getWordCost(x), dict.getWordCost(y)));
+        String kataTail = Kana.toKatakana(tail);
+        for (int w : order) {
+            // 特征下标：Token 的 getter 下标减 4（发音 13→9，词元读音 10→6，词元 11→7）
+            String pron = dict.getFeature(w, 9), lemmaRd = dict.getFeature(w, 6), lemma = dict.getFeature(w, 7);
+            String r = pron;
+            if (r == null || r.equals("*") || r.isEmpty() || r.indexOf('ー') >= 0) {
+                // 发音里有长音符（コー）时用词元读音（コウ），但只在词面就是原形时
+                if (key.equals(lemma) && lemmaRd != null && !lemmaRd.equals("*")) r = lemmaRd;
+                else if (r == null || r.equals("*") || r.isEmpty()) continue;
+            }
+            if (!kataTail.isEmpty()) {
+                if (!r.endsWith(kataTail) || r.length() == kataTail.length()) continue;
+                r = r.substring(0, r.length() - kataTail.length());
+            }
+            if (r.isEmpty() || r.indexOf('ー') >= 0) continue;
+            out.add(Kana.toHiragana(r));
+        }
     }
 
     public static Tokenizer tokenizer() {
@@ -151,6 +337,40 @@ public final class Furigana {
      * 整词读音 d 和逐段拼出的读音只在某一段里不同（连浊 こと→ごと、促音 いち→いっ、小 しょう→こ）才采用；
      * 好几段都不一样多半是同形的别的词（二度 にど／ふたたび），不用。
      */
+    /**
+     * 词被折行切开时，每一半用的分段读音，要和整词读音对得上：
+     * 整词读音就是各段拼起来的，照用；只在一段里不同（連濁 こと→ごと），把那一段改成整词里的读法；
+     * 整个不同（熟字訓 今日 きょう，分段是 こん+にち），返回 null，不能拆开标。
+     */
+    static List<Ruby> alignedParts(Ruby r) {
+        if (r.parts == null || r.parts.isEmpty()) return null;
+        StringBuilder sb = new StringBuilder();
+        for (Ruby p : r.parts) sb.append(p.reading);
+        String a = sb.toString(), d = r.reading;
+        if (a.equals(d)) return r.parts;
+        int pre = 0, max = Math.min(a.length(), d.length());
+        while (pre < max && a.charAt(pre) == d.charAt(pre)) pre++;
+        int suf = 0;
+        while (suf < max - pre && a.charAt(a.length() - 1 - suf) == d.charAt(d.length() - 1 - suf)) suf++;
+        int from = pre, to = a.length() - suf; // a 里不同的部分 [from, to)，对应 d 里 [from, d.length() - suf)
+        int at = 0, hit = -1;
+        for (int k = 0; k < r.parts.size(); k++) {
+            int len = r.parts.get(k).reading.length();
+            boolean inside = to > from ? (from >= at && to <= at + len) : (from >= at && from <= at + len);
+            if (inside) { hit = k; break; }
+            at += len;
+        }
+        if (hit < 0) return null;
+        Ruby p = r.parts.get(hit);
+        int ps = 0;
+        for (int k = 0; k < hit; k++) ps += r.parts.get(k).reading.length();
+        String nr = a.substring(ps, from) + d.substring(from, d.length() - suf) + a.substring(to, ps + p.reading.length());
+        if (nr.isEmpty()) return null;
+        List<Ruby> out = new ArrayList<>(r.parts);
+        out.set(hit, new Ruby(p.start, p.end, nr));
+        return out;
+    }
+
     static boolean onePartDiffers(Ruby r, String d) {
         String a = r.reading;
         if (r.parts == null) return false;
@@ -332,8 +552,22 @@ public final class Furigana {
         return annotate(line, romaji, false);
     }
 
-    /** japaneseSong：整首已判定为日文歌时，没有假名的纯汉字行也照样标。 */
+    /** 没套用户修改（注音纠错）前的结果：用户恢复默认时用它重算，不用再跑一遍分词和罗马音校正 */
+    static final Map<String, List<Ruby>> rawCache = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<String, List<Ruby>>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, List<Ruby>> e) { return size() > 600; }
+    });
+
+    /** japaneseSong：整首已判定为日文歌时，没有假名的纯汉字行也照样标。用户改过读音（注音纠错）的地方按用户的标。 */
     public static List<Ruby> annotate(String line, String romaji, boolean japaneseSong) {
+        List<Ruby> r = annotateRaw(line, romaji, japaneseSong);
+        if (!r.isEmpty()) r = withCharParts(Kana.widenDigits(line), r);
+        if (!RubyFix.on || line == null) return r;
+        rawCache.put(line, r);
+        return RubyFix.apply(line, r);
+    }
+
+    /** 不套用户修改、不写 rawCache 的注音（统计用） */
+    static List<Ruby> annotateRaw(String line, String romaji, boolean japaneseSong) {
         if (line == null || line.isEmpty() || !Kana.hasRubyTarget(line)) return Collections.emptyList();
         line = Kana.widenDigits(line); // 1人 → １人：逐字替换，注音位置不变
         if (isCredit(line)) return creditRubies(line); // 作词作曲行：只标人名
@@ -364,7 +598,7 @@ public final class Furigana {
         }
         Numbers.annotate(line, rubies); // 数字（１００回、２０２３年、４月；半角已换成全角）
         // 跨几个词的固定读法（三日月、世界中…）：词典会拆开逐个读错，整体替换
-        List<int[]> fixedSpans = applyPhrases(line, rubies);
+        List<int[]> fixedSpans = applyPhrases(line, rubies, tokens);
         if (romaji != null && !rubies.isEmpty()) {
             try {
                 List<Ruby> fixed = correct(line, rubies, tokens, romaji);
@@ -537,7 +771,61 @@ public final class Furigana {
         Token t = tokens.get(i);
         Token prev = i > 0 ? tokens.get(i - 1) : null;
         String s = t.getSurface();
-        if (prev == null || prev.getPosition() + prev.getSurface().length() != t.getPosition()) return reading;
+        Token next = i + 1 < tokens.size() ? tokens.get(i + 1) : null;
+        String ns = next != null && next.getPosition() == t.getPosition() + s.length() ? next.getSurface() : "";
+        // 出す 的活用（動き出せ、飛び出し）：词典常误判成 出る（でせ），后面是 し/す/せ 时一定是 だ
+        if (s.endsWith("出") && reading.endsWith("デ") && !ns.isEmpty() && "しすせシスセ".indexOf(ns.charAt(0)) >= 0)
+            return reading.substring(0, reading.length() - 1) + "ダ";
+        // 下サイ（片假名写的 下さい）：词典按名词读 した
+        if (s.equals("下") && (ns.startsWith("サイ") || ns.startsWith("さい"))) return "クダ";
+        // 後＋数量（後一回、後少し）：あと
+        if (s.equals("後") && reading.equals("ゴ") && next != null && !ns.isEmpty() && "数詞".equals(next.getPartOfSpeechLevel2())) return "アト";
+        // 然れど、然れば：歌词里是 されど／されば（词典读 しかれど）
+        if (s.startsWith("然れ") && reading.startsWith("シカレ")) return "サ" + reading.substring(2);
+        // 染まる：词典有时当成 染みる（しまれない）
+        if (s.startsWith("染ま") && reading.startsWith("シマ")) return "ソ" + reading.substring(1);
+        // 嘲笑う あざわらう（词典给 あざけわらう）
+        if (s.startsWith("嘲笑") && reading.startsWith("アザケワラ")) return "アザワラ" + reading.substring(5);
+        // 其んな = そんな
+        if (s.equals("其") && ns.startsWith("ん")) return "ソ";
+        // 接头辞 今 读 こん 只用在 今世紀、今大会 这类；歌词里 今永遠 之类是 いま
+        if (s.equals("今") && reading.equals("コン") && "接頭辞".equals(t.getPartOfSpeechLevel1())
+                && (ns.isEmpty() || "世年季大回期週月場次夏冬春秋学作日会後朝晩夜".indexOf(ns.charAt(0)) < 0))
+            return "イマ";
+        // 何＋汉字名词（何想像、何色）：なに；何＋量词（何回、何人）仍是 なん
+        if (s.equals("何") && reading.equals("ナン") && next != null && !ns.isEmpty() && allKanji(ns)
+                && "名詞".equals(next.getPartOfSpeechLevel1()) && "普通名詞".equals(next.getPartOfSpeechLevel2())
+                && !String.valueOf(next.getPartOfSpeechLevel3()).contains("助数詞"))
+            return "ナニ";
+        // 度が過ぎる、度が増す：程度的 ど（词典给 たび）
+        if (s.equals("度") && reading.equals("タビ") && ns.startsWith("が")) return "ド";
+        // 良い（原形）：歌词里几乎都唱 いい；良く、良かった 只能读 よ，不动
+        if (s.equals("良い") && reading.equals("ヨイ")) return "イイ";
+        // 抱いて：词典一律给 いだく；歌词里多是 だく（腕に抱いて），宾语是 夢、想い 这类抽象的才是 いだく
+        if (s.equals("抱い") && reading.equals("イダイ") && !abstractObject(tokens, i)) return "ダイ";
+        boolean adjacent = prev != null && prev.getPosition() + prev.getSurface().length() == t.getPosition();
+        // 前面不是数字的 月：天上的月亮 つき（“月 地平を”词典会当量词读 がつ）
+        if (s.equals("月") && (reading.equals("ガツ") || reading.equals("ゲツ"))
+                && !(adjacent && ("数詞".equals(prev.getPartOfSpeechLevel2()) || Kana.isWideDigit(prev.getSurface().charAt(prev.getSurface().length() - 1)))))
+            return "ツキ";
+        if (!adjacent) return reading;
+        // いつの間に：ま
+        if (s.equals("間") && reading.equals("アイダ") && prev.getSurface().equals("の") && i >= 2 && tokens.get(i - 2).getSurface().equals("いつ")) return "マ";
+        // 接尾辞 声（意気揚々声上げて）：こえ
+        if (s.equals("声") && reading.equals("セイ") && "接尾辞".equals(t.getPartOfSpeechLevel1())) return "コエ";
+        // お気に入り：気に＋入る 是 いる，不是 はいる
+        if ("入る".equals(t.getLemma()) && reading.startsWith("ハイ") && prev.getSurface().equals("に")
+                && i >= 2 && tokens.get(i - 2).getSurface().equals("気"))
+            return "イ" + reading.substring(2);
+        // 名词/动词连用形＋通り（思い通り、いつも通り、予想通り）连浊成 どおり；その通り、言った通り 仍是 とおり
+        if (s.startsWith("通り") && reading.startsWith("トオリ")) {
+            String pp = prev.getPartOfSpeechLevel1();
+            boolean stem = "動詞".equals(pp) && String.valueOf(prev.getConjugationForm()).startsWith("連用形");
+            boolean itsumo = prev.getSurface().equals("も") && i >= 2 && tokens.get(i - 2).getSurface().equals("いつ"); // 词典把 いつも 拆成 いつ＋も
+            if ("名詞".equals(pp) || stem || itsumo || "副詞".equals(pp) || "代名詞".equals(pp)) return "ド" + reading.substring(1);
+        }
+        // 接尾辞 色：歌词里是 いろ（絶望色、夢色）；词典给的 しょく 是书面词（地方色）
+        if (s.equals("色") && reading.equals("ショク") && "接尾辞".equals(t.getPartOfSpeechLevel1())) return "イロ";
         if (s.equals("人") && reading.equals("ニン") && "接尾辞".equals(t.getPartOfSpeechLevel1())
                 && !"数詞".equals(prev.getPartOfSpeechLevel2()))
             return "ジン";
@@ -547,6 +835,16 @@ public final class Furigana {
         // 代词＋等：僕等 ぼくら、君等 きみら（词典读 とう）
         if (s.equals("等") && "代名詞".equals(prev.getPartOfSpeechLevel1())) return "ラ";
         return reading;
+    }
+
+    /** 前面三个词里有 夢、想い、希望 这类抽象名词（夢を抱いて、胸に抱いた想い）：抱く 读 いだく */
+    private static boolean abstractObject(List<Token> tokens, int i) {
+        for (int k = Math.max(0, i - 3); k < i; k++) {
+            String w = tokens.get(k).getSurface();
+            for (String x : new String[]{"夢", "想", "思", "希望", "野望", "志", "疑", "誇", "憧", "願", "胸", "不安", "期待", "決意", "理想", "信念", "感情", "恐怖", "殺意"})
+                if (w.contains(x)) return true;
+        }
+        return false;
     }
 
     /**
@@ -582,14 +880,15 @@ public final class Furigana {
     }
 
     /** 把 override.txt 里多字的固定读法套到整行上；返回被套用的范围。 */
-    static List<int[]> applyPhrases(String line, List<Ruby> rubies) {
+    static List<int[]> applyPhrases(String line, List<Ruby> rubies, List<Token> tokens) {
         List<int[]> spans = new ArrayList<>();
         for (java.util.Map.Entry<String, String> e : OVERRIDE.entrySet()) {
             String k = e.getKey();
             if (k.length() < 2) continue;
             for (int at = line.indexOf(k); at >= 0; at = line.indexOf(k, at + k.length())) {
-                // 前后紧挨着汉字时可能是更长的词的一部分，不套
-                if (at > 0 && Kana.isKanji(line.charAt(at - 1)) || at + k.length() < line.length() && Kana.isKanji(line.charAt(at + k.length()))) continue;
+                // 前后紧挨着汉字时可能是更长的词的一部分，不套；但分词结果在这两处正好断开（八千代｜超えて）时照套
+                if (at > 0 && Kana.isKanji(line.charAt(at - 1)) && !tokenEdge(tokens, at)
+                        || at + k.length() < line.length() && Kana.isKanji(line.charAt(at + k.length())) && !tokenEdge(tokens, at + k.length())) continue;
                 final int a = at, b = at + k.length();
                 rubies.removeIf(r -> r.start < b && r.end > a);
                 split(k, e.getValue(), a, rubies);
@@ -598,6 +897,16 @@ public final class Furigana {
         }
         if (!spans.isEmpty()) rubies.sort((x, y) -> x.start - y.start);
         return spans;
+    }
+
+    /** 分词结果里 pos 处是不是两个词的分界 */
+    private static boolean tokenEdge(List<Token> tokens, int pos) {
+        if (tokens == null) return false;
+        for (Token t : tokens) {
+            if (t.getPosition() == pos) return true;
+            if (t.getPosition() < pos && pos < t.getPosition() + t.getSurface().length()) return false;
+        }
+        return false;
     }
 
     /** 词典读不准、等着上网查的词（汉字段）。每个线程各记各的，免得后台重算时把正在处理的下一首歌的记录清掉。 */
@@ -612,9 +921,9 @@ public final class Furigana {
         List<int[]> out = new ArrayList<>();
         int i = 0;
         while (i < tokens.size()) {
-            if (!allKanji(tokens.get(i).getSurface())) { i++; continue; }
+            if (!inRun(tokens, i)) { i++; continue; }
             int j = i;
-            while (j + 1 < tokens.size() && allKanji(tokens.get(j + 1).getSurface())) j++;
+            while (j + 1 < tokens.size() && inRun(tokens, j + 1)) j++;
             if (j > i) {
                 boolean single = false, numberCounter = true;
                 // 紧跟在全角数字后面（１００回目、１億年）：这段是量词/数词，不是不认识的词
@@ -623,9 +932,16 @@ public final class Furigana {
                 for (int k = i; k <= j; k++) {
                     Token t = tokens.get(k);
                     // 单字词且是词典里很少用的读法（词条代价高）或人名用字，才算“硬读”；東京+駅 这种常见拆法不算
-                    if (t.getSurface().length() == 1 && ((cost(t) > 9000 && !"接尾辞".equals(t.getPartOfSpeechLevel1())) || "人名".equals(t.getPartOfSpeechLevel3()))) single = true;
-                    boolean num = "数詞".equals(t.getPartOfSpeechLevel2()) && "一二三四五六七八九十百千万億兆何幾".indexOf(t.getSurface().charAt(0)) >= 0;
+                    // 跟在两字以上的词后面的量词（最終＋回、毎＋日 除外）是常见组合，不算硬读
+                    boolean tailCounter = k > i && String.valueOf(t.getPartOfSpeechLevel3()).contains("助数詞") && tokens.get(k - 1).getSurface().length() >= 2;
+                    if (t.getSurface().length() == 1 && !tailCounter && ((cost(t) > 9000 && !"接尾辞".equals(t.getPartOfSpeechLevel1())) || "人名".equals(t.getPartOfSpeechLevel3()))) single = true;
+                    boolean num = "数詞".equals(t.getPartOfSpeechLevel2()) && "一二三四五六七八九十百千万億兆何幾".indexOf(t.getSurface().charAt(0)) >= 0
+                            || k == i && k < j && (t.getSurface().equals("後") || t.getSurface().equals("今")); // 後一歩、今一度：あと/いま＋数量
                     boolean counter = (k > i || afterDigit) && (String.valueOf(t.getPartOfSpeechLevel3()).contains("助数詞") || "接尾辞".equals(t.getPartOfSpeechLevel1()));
+                    // 幾＋接尾辞（幾田）是姓，不是“几个”
+                    // 幾＋数詞（幾千、幾万）照常是数量
+                    if (t.getSurface().equals("幾") && k < j && !String.valueOf(tokens.get(k + 1).getPartOfSpeechLevel3()).contains("助数詞")
+                            && !"数詞".equals(tokens.get(k + 1).getPartOfSpeechLevel2())) numberCounter = false;
                     if (!(num || counter)) numberCounter = false;
                 }
                 // 整段都被拆成单个汉字（結+月、鏡+音）：词典显然不认识这个词
@@ -643,6 +959,23 @@ public final class Furigana {
             i = j + 1;
         }
         return out;
+    }
+
+    /**
+     * 这个词算不算“连着的汉字段”的一部分。动词/形容词的词干后面正常接着活用（日｜見た、今｜見てる）时
+     * 是另一个词，读音可信，不和前面的名词连成一段；词干后面没接活用（微｜睡の）才说明是硬拆出来的。
+     */
+    private static boolean inRun(List<Token> tokens, int i) {
+        Token t = tokens.get(i);
+        if (!allKanji(t.getSurface())) return false;
+        String p1 = t.getPartOfSpeechLevel1();
+        if ("代名詞".equals(p1) && !t.getSurface().equals("何")) return false; // 僕、君、私 总是单独的词（今｜僕の）
+        if (!("動詞".equals(p1) || "形容詞".equals(p1)) || i + 1 >= tokens.size()) return true;
+        Token n = tokens.get(i + 1);
+        if (n.getPosition() != t.getPosition() + t.getSurface().length()) return true;
+        String n1 = n.getPartOfSpeechLevel1();
+        // 形容词词干＋過ぎ/さ 之类的接尾辞（多過ぎ、強さ）也是正常活用
+        return !("助動詞".equals(n1) || "接続助詞".equals(n.getPartOfSpeechLevel2()) || ("形容詞".equals(p1) && "接尾辞".equals(n1)));
     }
 
     private static java.lang.reflect.Field fWord, fDict;
