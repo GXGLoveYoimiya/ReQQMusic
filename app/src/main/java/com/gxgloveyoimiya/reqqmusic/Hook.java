@@ -1220,12 +1220,17 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         if (Fonts.lyricOn) {
             try {
                 android.graphics.Rect tb = new android.graphics.Rect(), rb = new android.graphics.Rect();
-                p.getTextBounds(s, 0, s.length(), tb);
+                // 用实际画出来的歌词字体量（正在唱的那句换画笔时，这支画笔上可能还是 QQ 原字体，量出来偏矮，注音会压到字上）
+                Paint q = new Paint(p);
+                android.graphics.Typeface cur = p.getTypeface();
+                android.graphics.Typeface song = Fonts.songTypeface(cur == null ? 400 : cur.getWeight(), cur != null && cur.isItalic());
+                if (song != null) q.setTypeface(song);
+                q.getTextBounds(s, 0, s.length(), tb);
                 StringBuilder all = new StringBuilder();
                 for (Furigana.Ruby r : rubies) if (r.start >= off && r.start < end) all.append(r.reading);
                 if (all.length() > 0 && !tb.isEmpty()) {
                     rp.getTextBounds(all.toString(), 0, all.length(), rb);
-                    baseline = Math.min(baseline, y + tb.top - size * 0.06f - rb.bottom);
+                    baseline = Math.min(baseline, y + tb.top - size * 0.09f - rb.bottom);
                 }
             } catch (Throwable ignored) {
             }
