@@ -435,6 +435,24 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 if (sig.equals(lastSong)) return;
                 lastSong = sig;
                 if (controlRuby) ControlRuby.markMainSong(sig);
+                // 这首歌以前算过：直接用存下的结果（不等、不加载词典）
+                java.util.Map<String, List<Furigana.Ruby>> saved = new java.util.HashMap<>();
+                Boolean savedJp = SongCache.load(lines, romaLines, saved);
+                if (savedJp != null) {
+                    sentenceCache.putAll(saved);
+                    songJapanese = savedJp;
+                    rememberRoma(lines, romaLines);
+                    List<String> texts = new ArrayList<>();
+                    for (Object[] l : lines) texts.add((String) l[0]);
+                    currentSentences = texts;
+                    pushRecent(texts);
+                    songPending = false;
+                    lineCache.clear(); Fonts.clearLangCache();
+                    refreshLyrics();
+                    if (controlRuby && savedJp) worker.execute(() -> ControlRuby.save(recentSongs, sentenceCache));
+                    Log.i(TAG, "命中本地注音缓存（" + (savedJp ? "日文歌" : "非日文歌") + "）：" + texts.size() + " 句，首句：" + texts.get(0));
+                    return;
+                }
                 // 若播放进程后台切歌时已算好并写入共享缓存，直接复用，免去 1.5 秒等待和词典重载
                 List<String> cachedTexts = new ArrayList<>();
                 if (controlRuby) ControlRuby.syncFixState(RubyFix.on); // 第一次收到歌词时（此时才拿得到 App 的 files 目录）
@@ -446,6 +464,8 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     songPending = false;
                     lineCache.clear(); Fonts.clearLangCache();
                     refreshLyrics();
+                    // 存进按歌的缓存（共享缓存只留最近的一部分）；缺的行这次没有，存下后下次读到的也没有，显示时照样按需补算
+                    worker.execute(() -> SongCache.save(lines, romaLines, true, sentenceCache));
                     Log.i(TAG, "命中共享注音缓存：" + cachedTexts.size() + " 句，首句：" + cachedTexts.get(0));
                     return;
                 }
@@ -593,6 +613,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             currentSentences = texts;
             pushRecent(texts);
             if (controlRuby && jp) ControlRuby.save(recentSongs, sentenceCache);
+            SongCache.save(lines, roma, jp, sentenceCache);
             lineCache.clear(); Fonts.clearLangCache();
             final List<String> words = new ArrayList<>(Furigana.pendingWords.get());
             Furigana.pendingWords.get().clear();
@@ -622,6 +643,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     Furigana.pendingWords.get().clear();
                     lineCache.clear(); Fonts.clearLangCache();
                     if (controlRuby) ControlRuby.save(recentSongs, sentenceCache);
+                    SongCache.save(lines, roma, true, sentenceCache);
                     refreshLyrics();
                     scheduleRelease();
                     });

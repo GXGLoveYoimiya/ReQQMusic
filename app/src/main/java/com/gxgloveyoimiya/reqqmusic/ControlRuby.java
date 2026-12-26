@@ -200,7 +200,7 @@ final class ControlRuby {
         }
     }
 
-    private static String encode(List<Furigana.Ruby> rs) {
+    static String encode(List<Furigana.Ruby> rs) {
         StringBuilder b = new StringBuilder();
         for (Furigana.Ruby r : rs) {
             if (r.reading.isEmpty()) continue;
@@ -214,7 +214,7 @@ final class ControlRuby {
      * 合并词的原分段（App 里折行把合并词切开时退回用）：“序号=起,止,读音/起,止,读音;…”，
      * 序号是该词在 encode 结果里的位置。
      */
-    private static String encodeParts(List<Furigana.Ruby> rs) {
+    static String encodeParts(List<Furigana.Ruby> rs) {
         StringBuilder b = new StringBuilder();
         int i = 0;
         for (Furigana.Ruby r : rs) {
@@ -233,7 +233,7 @@ final class ControlRuby {
         return b.toString();
     }
 
-    private static List<Furigana.Ruby> decode(String enc, String parts) {
+    static List<Furigana.Ruby> decode(String enc, String parts) {
         List<Furigana.Ruby> out = decode(enc);
         if (parts == null || parts.isEmpty()) return out;
         for (String item : parts.split(";")) {

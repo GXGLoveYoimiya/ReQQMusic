@@ -178,6 +178,7 @@ final class RubyFix {
             if (l.isEmpty()) m.remove(line);
             write(m);
         }
+        SongCache.clear(); // 存下的整首注音里是旧读音
     }
 
     // ---------------- 播放页长按歌词：弹出“修改注音 / 歌词海报”菜单 ----------------
