@@ -1640,13 +1640,13 @@ final class ControlRuby {
         }
     }
 
-    /** 歌名控件 → 上一次显示的那句；换成新的一句时淡入并轻轻上移 */
+    /** 歌名控件 → 上一次显示的那句、所属歌曲（换句动画用） */
     private static final Map<TextView, String> lastTitle = new java.util.WeakHashMap<>(), lastSong = new java.util.WeakHashMap<>();
 
-    /** 歌名控件 → 上一句显示时的字号（交叉淡化时按原样画出上一句） */
+    /** 歌名控件 → 上一句显示时的字号（动画里按原样画出上一句） */
     private static final Map<TextView, Float> lastSize = new java.util.WeakHashMap<>();
 
-    /** 同一首歌里换句时上滚：上一句往上滑出、这一句从下面滑上来，都只在歌名这一行的范围里显示 */
+    /** 同一首歌里换句时上滚：上一句往上滑出并提前淡掉，这一句从下面滑上来（下边裁在歌名这一行内） */
     private static void animate(TextView tv, boolean lyric, String song) {
         if (tv == null) return;
         String s = String.valueOf(tv.getText());
@@ -1699,7 +1699,7 @@ final class ControlRuby {
         va.start();
     }
 
-    /** 淡出中的上一句：按歌名控件的位置、颜色和上一句的字号画出来 */
+    /** 滑出中的上一句：按歌名控件原来的位置、颜色和上一句的字号画出来 */
     static final class OldLine extends android.graphics.drawable.Drawable {
         private final TextView tv;
         private final android.text.TextPaint paint;
@@ -1721,7 +1721,7 @@ final class ControlRuby {
             paint.setAlpha(Math.round(Color.alpha(color) * fade));
             Paint.FontMetrics fm = paint.getFontMetrics();
             float inner = tv.getHeight() - tv.getExtendedPaddingTop() - tv.getExtendedPaddingBottom();
-            float y = tv.getTop() + tv.getTranslationY() + tv.getExtendedPaddingTop() + (inner - (fm.descent - fm.ascent)) / 2f - fm.ascent;
+            float y = tv.getTop() + tv.getExtendedPaddingTop() + (inner - (fm.descent - fm.ascent)) / 2f - fm.ascent;
             float w = paint.measureText(text, 0, text.length());
             float avail = tv.getWidth() - tv.getCompoundPaddingLeft() - tv.getCompoundPaddingRight();
             int hg = tv.getGravity() & android.view.Gravity.HORIZONTAL_GRAVITY_MASK;
@@ -1729,7 +1729,7 @@ final class ControlRuby {
                     : (hg == android.view.Gravity.RIGHT || hg == android.view.Gravity.END) ? avail - w : 0f;
             float x = tv.getLeft() + tv.getCompoundPaddingLeft() + Math.max(0f, dx);
             // 不裁剪：往上走的同时淡掉，走到上边之前就已经看不见，不会出现一条硬边
-            c.drawText(text, 0, text.length(), x, y - tv.getTranslationY() + dy, paint);
+            c.drawText(text, 0, text.length(), x, y + dy, paint);
         }
 
         @Override public void setAlpha(int alpha) {}
