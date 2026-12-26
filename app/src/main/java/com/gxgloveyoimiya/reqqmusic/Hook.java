@@ -225,8 +225,15 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     int h = v.getHeight();
                     if (h <= 0 || h > v.getResources().getDisplayMetrics().density * 80) return;
                     Canvas c = (Canvas) p.args[0];
-                    clipSave.set(c.save());
-                    c.clipRect(v.getScrollX(), v.getScrollY(), v.getScrollX() + v.getWidth(), v.getScrollY() + h);
+                    // 文字和注音共用一个窗口：从注音顶端到这一行底部。不再一刀切：整块画进图层，
+                    // 最后按位置在上下边缘做渐隐（见 feedMask）。图层上下各多留一段，够最宽的渐隐带用
+                    float room = feedRoom.containsKey(v) ? feedRoom.get(v) : 0f;
+                    float wide = h * FEED_WIDE;
+                    int sx = v.getScrollX(), sy = v.getScrollY();
+                    // 图层和裁剪用同一组整数边界：小数边界时图层会取整，多出的一条像素会不经遮罩直接画出来
+                    int top = (int) Math.ceil(sy - room - wide), bottom = (int) Math.floor(sy + h + wide);
+                    clipSave.set(c.saveLayer(sx, top, sx + v.getWidth(), bottom, null));
+                    c.clipRect(sx, top, sx + v.getWidth(), bottom);
                     android.graphics.Matrix entry = c.getMatrix();
                     android.graphics.Matrix inv = new android.graphics.Matrix();
                     entry.invert(inv);
@@ -247,53 +254,14 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     entryCanvas.remove();
                     entryView.remove();
                     Canvas c = (Canvas) p.args[0];
-                    c.restoreToCount(sc);
                     android.view.View v = (android.view.View) p.thisObject;
-                    // 里面的歌词这一帧没重画（只是滚动）时没有新记录，沿用上次记下的
-                    if (list != null && (!list.isEmpty() || Boolean.TRUE.equals(childDrew.get()))) deferCache.put(v, list);
-                    else list = deferCache.get(v);
-                    childDrew.remove();
-                    if (list == null) return;
-                    android.graphics.Matrix entry = c.getMatrix();
-                    float winTop = 0, winBottom = v.getHeight();
-                    // 静止时当前行（字完整落在窗口里）的基线位置，用来算注音刚好需要的顶部空间
-                    for (Deferred d : list) {
-                        float t0 = d.top - v.getScrollY(), b0 = d.bottom - v.getScrollY();
-                        if (t0 >= -1 && b0 <= winBottom + 1) { restBase.put(v, b0); break; }
+                    try {
+                        drawFeedRuby(c, v, list);
+                        feedMask(c, v);
+                    } catch (Throwable e) {
+                        if (DEBUG) Log.w(TAG, "封面歌词渐隐出错", e);
                     }
-                    Float rb = restBase.get(v);
-                    float base = rb != null ? rb : winBottom * 0.8f;
-                    for (Deferred d : list) {
-                        int save = c.save();
-                        android.graphics.Matrix old = null;
-                        try {
-                            // 注音所在的窗口 = 原来那一行的窗口 + 顶部刚好放下注音的一条；位置固定，
-                            // 歌词上滑时注音（在字上方）先碰到上边缘先消失，下一行的注音从下边缘先露出
-                            float t = d.top - v.getScrollY(), b = d.bottom - v.getScrollY();
-                            if (b <= winTop - d.shift || t >= winBottom + d.shift) continue;
-                            c.setMatrix(entry);
-                            int sx = v.getScrollX(), sy = v.getScrollY(), wd = v.getWidth();
-                            // 注音静止时的顶边（窗口坐标）再留 2px，正好包住注音，不多留
-                            float room = Math.max(0f, d.shift + d.paint.getTextSize() * 0.95f - base + 2f);
-                            c.clipRect(sx - wd, sy - room, sx + 2 * wd, sy + winBottom);
-                            android.graphics.Matrix m = new android.graphics.Matrix(d.matrix);
-                            m.postConcat(entry);
-                            c.setMatrix(m);
-                            // 卡拉OK 高亮那一遍是用左右裁剪只露出已唱部分：注音也只在同样的左右范围里画
-                            c.clipRect(d.clipLeft, -100000f, d.clipRight, 100000f);
-                            if (d.shader != null) {
-                                old = new android.graphics.Matrix();
-                                if (!d.shader.getLocalMatrix(old)) old.reset();
-                                d.shader.setLocalMatrix(d.shaderMatrix);
-                            }
-                            c.drawText(d.text, d.x, d.y, d.paint);
-                        } catch (Throwable e) {
-                            if (DEBUG) Log.w(TAG, "补画注音出错", e);
-                        } finally {
-                            if (old != null) d.shader.setLocalMatrix(old);
-                            c.restoreToCount(save);
-                        }
-                    }
+                    c.restoreToCount(sc);
                 }
             });
         } catch (Throwable e) {
@@ -956,6 +924,113 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 XposedBridge.hookMethod(m, h);
                 Log.i(TAG, "已挂钩 " + cn + ".drawText");
             } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** 每个封面歌词控件：注音需要的顶部空间、上下渐隐带的宽度（上一帧算出，这一帧开图层时用） */
+    private static final Map<Object, Float> feedRoom = Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    private static final Map<Object, Float> feedBand = Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    private static final Map<Object, Float> feedPitch = Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    /** 每个封面歌词控件的滚动状态：{上一帧 scrollY, 静止时的 scrollY, 上次滚动的时间} */
+    private static final Map<Object, long[]> feedScroll = Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    /** 图层上下各多留的高度（控件高度的倍数），够渐隐带用 */
+    private static final float FEED_WIDE = 0.5f;
+    /** 滚到两行正中间时，渐隐带向窗口里面加宽多少（控件高度的倍数） */
+    private static final float FEED_IN = 0.45f;
+
+    /**
+     * 封面那行的上下渐隐（文字和注音一起）：不透明的范围 = 注音顶端到这一行底部。
+     * 静止时相邻两行之间只有一小条空隙，渐隐带只能窄（否则会露出上下行）；
+     * 换句滚动时渐隐带随离静止位置的距离向窗口里面加宽（外沿不动，不会盖到上面的歌手名），
+     * 旧句从头顶开始慢慢淡出，新句从下面慢慢淡入。
+     */
+    private static void feedMask(Canvas c, android.view.View v) {
+        int sx = v.getScrollX(), sy = v.getScrollY(), h = v.getHeight();
+        float room = feedRoom.containsKey(v) ? feedRoom.get(v) : 0f;
+        float base = feedBand.containsKey(v) ? feedBand.get(v) : h * 0.2f;
+        float pitch = feedPitch.containsKey(v) ? feedPitch.get(v) : h * 1.5f;
+        // 静止时上下相邻两行之间的空隙只有一小条：渐隐带不超过它的六成，免得露出上下行的边
+        float gap = pitch - h - room;
+        if (gap > 0) base = Math.min(base, gap * 0.6f);
+        long now = android.os.SystemClock.uptimeMillis();
+        long[] st = feedScroll.get(v);
+        if (st == null) feedScroll.put(v, st = new long[]{sy, sy, 0});
+        if (st[0] != sy) { st[0] = sy; st[2] = now; }
+        if (now - st[2] > 150) st[1] = sy; // 停住一会儿了：记为静止位置
+        float off = Math.abs(sy - st[1]) % pitch;
+        float m = Math.min(1f, Math.min(off, pitch - off) / (pitch / 2f)); // 0 = 静止，1 = 两行正中间
+        float wide = h * FEED_WIDE, in = h * FEED_IN * m;
+        float y0 = sy - room - wide, y3 = sy + h + wide, tot = y3 - y0;
+        if (tot <= 1) return;
+        float a = (wide - base) / tot, b = (wide + in) / tot, c2 = (wide + room + h - in) / tot, d = (wide + room + h + base) / tot;
+        if (b > c2) b = c2 = (b + c2) / 2f;
+        // 平滑的渐变（两端缓、中间快），比直线渐变更不显边
+        int[] col = {0x00FFFFFF, 0x00FFFFFF, 0x26FFFFFF, 0x80FFFFFF, 0xD9FFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xD9FFFFFF, 0x80FFFFFF, 0x26FFFFFF, 0x00FFFFFF, 0x00FFFFFF};
+        float[] pos = {0f, a, a + (b - a) * 0.25f, a + (b - a) * 0.5f, a + (b - a) * 0.75f, b, c2, c2 + (d - c2) * 0.25f, c2 + (d - c2) * 0.5f, c2 + (d - c2) * 0.75f, d, 1f};
+        for (int i = 1; i < pos.length; i++) pos[i] = Math.max(pos[i], pos[i - 1]);
+        Paint mk = new Paint();
+        mk.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN));
+        mk.setShader(new android.graphics.LinearGradient(0, y0, 0, y3, col, pos, android.graphics.Shader.TileMode.CLAMP));
+        // 遮罩画得比图层大一圈：图层边界会取整，边上残留的一条也要被擦掉
+        c.drawRect(sx - 4, y0 - 4, sx + v.getWidth() + 4, y3 + 4, mk);
+    }
+
+    /** 封面那行：把记下的注音补画进同一个图层（位置跟着歌词一起滚动，和文字一起被上下渐隐） */
+    private static void drawFeedRuby(Canvas c, android.view.View v, List<Deferred> list) {
+        // 里面的歌词这一帧没重画（只是滚动）时没有新记录，沿用上次记下的
+        if (list != null && (!list.isEmpty() || Boolean.TRUE.equals(childDrew.get()))) deferCache.put(v, list);
+        else list = deferCache.get(v);
+        childDrew.remove();
+        if (list == null) return;
+        android.graphics.Matrix entry = c.getMatrix();
+        float winTop = 0, winBottom = v.getHeight();
+        // 静止时当前行（字完整落在窗口里）的基线位置，用来算注音刚好需要的顶部空间
+        for (Deferred d : list) {
+            float t0 = d.top - v.getScrollY(), b0 = d.bottom - v.getScrollY();
+            if (t0 >= -1 && b0 <= winBottom + 1) { restBase.put(v, b0); break; }
+        }
+        Float rb = restBase.get(v);
+        float base = rb != null ? rb : winBottom * 0.8f;
+        // 注音静止时的顶边（窗口坐标，再留 2px）和渐隐带宽度，给下一帧的窗口用
+        float room = 0f, band = 0f;
+        for (Deferred d : list) {
+            room = Math.max(room, d.shift + d.paint.getTextSize() * 0.95f - base + 2f);
+            band = Math.max(band, d.paint.getTextSize() / RUBY_SCALE * 0.3f);
+        }
+        feedRoom.put(v, room);
+        if (band > 0) feedBand.put(v, band);
+        // 行距：相邻两行（基线）之间最小的正距离
+        float pitch = Float.MAX_VALUE;
+        for (int i = 1; i < list.size(); i++) {
+            float dd = list.get(i).bottom - list.get(i - 1).bottom;
+            if (dd > 1 && dd < pitch) pitch = dd;
+        }
+        if (pitch < Float.MAX_VALUE) feedPitch.put(v, pitch);
+        for (Deferred d : list) {
+            int save = c.save();
+            android.graphics.Matrix old = null;
+            try {
+                // 注音和文字共用一个窗口（外层图层 + 上下渐隐），这里只跳过离窗口很远的
+                float t = d.top - v.getScrollY(), b = d.bottom - v.getScrollY();
+                if (b <= winTop - d.shift || t >= winBottom + d.shift) continue;
+                c.setMatrix(entry);
+                android.graphics.Matrix m = new android.graphics.Matrix(d.matrix);
+                m.postConcat(entry);
+                c.setMatrix(m);
+                // 卡拉OK 高亮那一遍是用左右裁剪只露出已唱部分：注音也只在同样的左右范围里画
+                c.clipRect(d.clipLeft, -100000f, d.clipRight, 100000f);
+                if (d.shader != null) {
+                    old = new android.graphics.Matrix();
+                    if (!d.shader.getLocalMatrix(old)) old.reset();
+                    d.shader.setLocalMatrix(d.shaderMatrix);
+                }
+                c.drawText(d.text, d.x, d.y, d.paint);
+            } catch (Throwable e) {
+                if (DEBUG) Log.w(TAG, "补画注音出错", e);
+            } finally {
+                if (old != null) d.shader.setLocalMatrix(old);
+                c.restoreToCount(save);
             }
         }
     }
