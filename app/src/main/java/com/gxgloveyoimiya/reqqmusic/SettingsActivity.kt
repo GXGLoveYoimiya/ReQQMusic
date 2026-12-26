@@ -388,7 +388,8 @@ private fun App() {
         enter = slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(200)),
         exit = slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(180)),
     ) {
-        FeatureGroupPage(shown, prefs, enabledCount) { sub = -1 }
+        // 自带 Scaffold：下拉菜单、弹窗要靠它提供的弹窗层才能显示
+        Scaffold { FeatureGroupPage(shown, prefs, enabledCount) { sub = -1 } }
     }
     }
 }
@@ -654,7 +655,7 @@ private fun FeatureGroupPage(index: Int, prefs: SharedPreferences, enabledCount:
     val onChange = { enabledCount.intValue = countEnabled(prefs) }
     val g = FEATURE_GROUPS[index]
     val scrollBehavior: ScrollBehavior = MiuixScrollBehavior()
-    Column(modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) {
+    Column(modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
         TopAppBar(
             title = stringResource(g.title),
             scrollBehavior = scrollBehavior,
