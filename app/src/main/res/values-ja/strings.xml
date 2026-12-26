@@ -198,10 +198,10 @@
     <string name="font_import_failed">インポートできませんでした。対応しているフォントファイルではありません。</string>
     <string name="font_import_unavailable">モジュールが LSPosed で有効になっていないため、フォントをインポートできません。</string>
     <string name="font_import_done">%1$s をインポートしました</string>
-    <string name="group_ruby">歌詞のふりがな</string>
+    <string name="group_ruby">日本語歌詞のふりがな</string>
     <string name="group_control">再生コントロール</string>
     <string name="group_control_summary">通知パネルとロック画面に歌詞を表示</string>
-    <string name="group_player_summary">ふりがな、サビの目印</string>
+    <string name="group_player_summary">日本語歌詞のふりがな、サビの目印</string>
     <string name="group_fonts_summary">画面、歌詞、再生コントロールのフォント</string>
     <string name="group_local">ローカルの曲</string>
     <string name="group_local_summary">タグの修正、自動マッチング</string>

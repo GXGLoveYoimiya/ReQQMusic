@@ -198,10 +198,10 @@
     <string name="font_import_failed">Import failed. The file is not a supported font.</string>
     <string name="font_import_unavailable">The module is not enabled in LSPosed, so fonts cannot be imported.</string>
     <string name="font_import_done">Imported %1$s</string>
-    <string name="group_ruby">Furigana</string>
+    <string name="group_ruby">Japanese lyrics furigana</string>
     <string name="group_control">Media controls</string>
     <string name="group_control_summary">Lyrics in the notification shade and lock screen</string>
-    <string name="group_player_summary">Furigana and chorus marker</string>
+    <string name="group_player_summary">Japanese lyrics furigana and chorus marker</string>
     <string name="group_fonts_summary">Fonts for the app, lyrics and media controls</string>
     <string name="group_local">Local songs</string>
     <string name="group_local_summary">Tag fixes and automatic matching</string>
