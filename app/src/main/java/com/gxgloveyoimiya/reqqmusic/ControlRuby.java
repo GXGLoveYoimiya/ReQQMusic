@@ -1646,7 +1646,10 @@ final class ControlRuby {
     /** 歌名控件 → 上一句显示时的字号（动画里按原样画出上一句） */
     private static final Map<TextView, Float> lastSize = new java.util.WeakHashMap<>();
 
-    /** 同一首歌里换句时上滚：上一句往上滑出并提前淡掉，这一句从下面边淡入边滑上来，两头都不裁剪 */
+    /**
+     * 同一首歌里换句时上滚（参考 QQ音乐 封面页的小歌词）：上一句和这一句一起往上滚，
+     * 上一句越过这一行的上边、这一句还在下边以外的部分都按位置渐隐，没有硬边。
+     */
     private static void animate(TextView tv, boolean lyric, String song) {
         if (tv == null) return;
         String s = String.valueOf(tv.getText());
@@ -1664,6 +1667,10 @@ final class ControlRuby {
         ghost.setBounds(0, 0, card.getWidth(), card.getHeight());
         card.getOverlay().add(ghost);
         final float d = tv.getTextSize() * 0.9f; // 滚动距离：大约一行字高
+        final int h = tv.getHeight();
+        final float feather = h * 0.45f; // 渐隐带的宽度
+        ghost.top = tv.getTop();
+        ghost.feather = feather;
         android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f);
         va.setDuration(360);
         va.setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f));
@@ -1671,10 +1678,11 @@ final class ControlRuby {
             float f = (float) a.getAnimatedValue();
             float ty = d * (1f - f);
             tv.setTranslationY(ty);
-            // 不裁剪：在下面时几乎透明，越往上越清楚，和下面一行重叠的那一小段看不出来，也没有硬边
-            tv.setAlpha(Math.max(0f, Math.min(1f, (f - 0.2f) / 0.6f)));
+            // 两句一起往上滚；超出歌名这一行的部分按位置渐隐（软边），不整体淡入
+            tv.setAlpha(Math.min(1f, 0.35f + f));
+            softBottom(tv, h - ty, feather);
             ghost.dy = -d * f;
-            ghost.fade = Math.max(0f, 1f - f * 2f);
+            ghost.fade = Math.max(0f, 1f - f * 1.6f);
             ghost.invalidateSelf();
             RubyLayer l = layers.get(card);
             if (l != null) l.invalidateSelf();
@@ -1683,6 +1691,7 @@ final class ControlRuby {
             @Override
             public void onAnimationEnd(android.animation.Animator a) {
                 tv.setTag(ANIM_TAG, null);
+                softBottom(tv, -1, 0);
                 tv.setTranslationY(0f);
                 tv.setAlpha(1f);
                 card.getOverlay().remove(ghost);
@@ -1694,12 +1703,30 @@ final class ControlRuby {
         va.start();
     }
 
+    /**
+     * 让控件在本地坐标 edge 以下的部分渐隐（从 edge 开始变淡，往下 feather 处完全透明）。edge < 0 取消。
+     * 用 RenderEffect（Android 12 起）；更早的系统不做软边。
+     */
+    private static void softBottom(TextView tv, float edge, float feather) {
+        if (android.os.Build.VERSION.SDK_INT < 31) return;
+        if (edge < 0) { tv.setRenderEffect(null); return; }
+        android.graphics.Shader g = new android.graphics.LinearGradient(0, edge, 0, edge + feather,
+                0xFFFFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP);
+        tv.setRenderEffect(android.graphics.RenderEffect.createBlendModeEffect(null,
+                android.graphics.RenderEffect.createShaderEffect(g), android.graphics.BlendMode.DST_IN));
+    }
+
     /** 滑出中的上一句：按歌名控件原来的位置、颜色和上一句的字号画出来 */
     static final class OldLine extends android.graphics.drawable.Drawable {
         private final TextView tv;
         private final android.text.TextPaint paint;
         private final CharSequence text;
-        float fade = 1f, dy;
+        float fade = 1f, dy, top, feather;
+
+        private final Paint mask = new Paint();
+        {
+            mask.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN));
+        }
 
         OldLine(TextView tv, String text, float size) {
             this.tv = tv;
@@ -1723,8 +1750,17 @@ final class ControlRuby {
             float dx = hg == android.view.Gravity.CENTER_HORIZONTAL ? (avail - w) / 2f
                     : (hg == android.view.Gravity.RIGHT || hg == android.view.Gravity.END) ? avail - w : 0f;
             float x = tv.getLeft() + tv.getCompoundPaddingLeft() + Math.max(0f, dx);
-            // 不裁剪：往上走的同时淡掉，走到上边之前就已经看不见，不会出现一条硬边
-            c.drawText(text, 0, text.length(), x, y + dy, paint);
+            // 越过这一行上边的部分按位置渐隐，不出现硬边
+            if (feather > 0) {
+                int sc = c.saveLayer(0, top - feather, c.getWidth(), tv.getBottom(), null);
+                c.drawText(text, 0, text.length(), x, y + dy, paint);
+                mask.setShader(new android.graphics.LinearGradient(0, top - feather, 0, top,
+                        0x00FFFFFF, 0xFFFFFFFF, android.graphics.Shader.TileMode.CLAMP));
+                c.drawRect(0, top - feather, c.getWidth(), tv.getBottom(), mask);
+                c.restoreToCount(sc);
+            } else {
+                c.drawText(text, 0, text.length(), x, y + dy, paint);
+            }
         }
 
         @Override public void setAlpha(int alpha) {}
