@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
@@ -21,6 +22,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +42,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -116,6 +126,9 @@ import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.icon.extended.Music
 import top.yukonga.miuix.kmp.icon.extended.Album
 import top.yukonga.miuix.kmp.icon.extended.Image
+import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.extended.Folder
+import top.yukonga.miuix.kmp.icon.extended.Create
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.ColorPicker
@@ -278,6 +291,8 @@ private fun App() {
     val scope = rememberCoroutineScope()
     val (prefs, active) = remember { openPrefs(context) }
     val enabledCount = remember { mutableIntStateOf(countEnabled(prefs)) }
+    // 功能页的二级页面（-1 = 没打开）
+    var sub by rememberSaveable { mutableIntStateOf(-1) }
     val pager = rememberPagerState(pageCount = { 3 })
     val labels = listOf(
         stringResource(R.string.nav_home),
@@ -293,6 +308,8 @@ private fun App() {
     // 切页动画缩短：默认的弹簧动画太拖沓
     val go = { i: Int -> scope.launch { pager.animateScrollToPage(i, animationSpec = spring(dampingRatio = 1f, stiffness = 900f)) }; Unit }
 
+    BackHandler(enabled = sub >= 0) { sub = -1 }
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         bottomBar = {
             if (floating) {
@@ -356,10 +373,21 @@ private fun App() {
         ) { page ->
             when (page) {
                 0 -> HomePage(active, enabledCount.intValue, go, bottom)
-                1 -> FeaturesPage(labels[1], prefs, enabledCount, bottom)
+                1 -> FeaturesPage(labels[1], prefs, enabledCount, bottom) { sub = it }
                 else -> SettingsPage(labels[2], prefs, floating, { floating = it }, blur, { blur = it }, bottom)
             }
         }
+    }
+    // 二级页面盖在整个界面（含底栏）上面，从右侧滑入
+    var shown by remember { mutableIntStateOf(0) }
+    if (sub >= 0) shown = sub
+    AnimatedVisibility(
+        visible = sub >= 0,
+        enter = slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(200)),
+        exit = slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(180)),
+    ) {
+        FeatureGroupPage(shown, prefs, enabledCount) { sub = -1 }
+    }
     }
 }
 
@@ -564,70 +592,154 @@ private fun InfoRow(label: String, value: String) {
 
 // ---------------------------------------------------------------- 功能
 
-@Composable
-private fun FeaturesPage(title: String, prefs: SharedPreferences, enabledCount: MutableIntState, bottom: Dp) {
-    val context = LocalContext.current
-    val onChange = { enabledCount.intValue = countEnabled(prefs) }
+/** 功能页的分类：标题、说明、图标、包含的开关（数“已开启几项”用） */
+private class FeatureGroup(val title: Int, val summary: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector, val keys: List<String>)
 
+private val FEATURE_GROUPS = listOf(
+    FeatureGroup(R.string.group_ruby, R.string.group_ruby_summary, MiuixIcons.Regular.Notes,
+        listOf(SettingsActivity.KEY_FURIGANA, SettingsActivity.KEY_RUBY_FIX)),
+    FeatureGroup(R.string.group_control, R.string.group_control_summary, MiuixIcons.Regular.Play,
+        listOf(SettingsActivity.KEY_LYRIC_TITLE, SettingsActivity.KEY_LYRIC_TITLE_RUBY, SettingsActivity.KEY_LYRIC_TITLE_SPLIT, SettingsActivity.KEY_LYRIC_TITLE_ANIM)),
+    FeatureGroup(R.string.settings_section_player, R.string.group_player_summary, MiuixIcons.Regular.Album,
+        listOf(SettingsActivity.KEY_CHORUS_MARK)),
+    FeatureGroup(R.string.settings_section_fonts, R.string.group_fonts_summary, MiuixIcons.Regular.Create,
+        listOf(SettingsActivity.KEY_FONT_UI, SettingsActivity.KEY_FONT_LYRIC, SettingsActivity.KEY_FONT_CTRL)),
+    FeatureGroup(R.string.group_local, R.string.group_local_summary, MiuixIcons.Regular.Folder,
+        listOf(SettingsActivity.KEY_TAG_FIX, SettingsActivity.KEY_IMPORT_FIX, SettingsActivity.KEY_MATCH_MODULE,
+            SettingsActivity.KEY_MATCH_GUARD, SettingsActivity.KEY_AI_MATCH, SettingsActivity.KEY_MATCH_ALL, SettingsActivity.KEY_MATCH_MANUAL)),
+)
+
+private fun countGroup(prefs: SharedPreferences, g: FeatureGroup): Int {
+    val lyricTitleOn = prefs.getBoolean(SettingsActivity.KEY_LYRIC_TITLE, false)
+    return g.keys.count { k ->
+        val d = FEATURES.firstOrNull { it.first == k }?.second ?: false
+        if ((k == SettingsActivity.KEY_LYRIC_TITLE_RUBY || k == SettingsActivity.KEY_LYRIC_TITLE_SPLIT
+                    || k == SettingsActivity.KEY_LYRIC_TITLE_ANIM) && !lyricTitleOn) false
+        else prefs.getBoolean(k, d)
+    }
+}
+
+/** 功能页（一级）：只列分类，点进去是该分类的开关 */
+@Composable
+private fun FeaturesPage(title: String, prefs: SharedPreferences, enabledCount: MutableIntState, bottom: Dp, open: (Int) -> Unit) {
+    @Suppress("UNUSED_VARIABLE") val tick = enabledCount.intValue // 开关变化后重新数
     Page(title, bottom) {
         item {
-            SmallTitle(stringResource(R.string.settings_section_lyrics))
+            Spacer(Modifier.height(12.dp))
             Group {
-                PrefSwitch(prefs, SettingsActivity.KEY_FURIGANA, true, MiuixIcons.Regular.Notes,
-                    R.string.pref_furigana, R.string.pref_furigana_summary, onChange)
-                PrefSwitch(prefs, SettingsActivity.KEY_RUBY_FIX, false, MiuixIcons.Regular.Edit,
-                    R.string.pref_ruby_fix, R.string.pref_ruby_fix_summary, onChange)
-                var lyricTitle by remember { mutableStateOf(prefs.getBoolean(SettingsActivity.KEY_LYRIC_TITLE, false)) }
-                SwitchPreference(
-                    title = stringResource(R.string.pref_lyric_title),
-                    summary = stringResource(R.string.pref_lyric_title_summary),
-                    startAction = { RowIcon(MiuixIcons.Regular.Play) },
-                    checked = lyricTitle,
-                    onCheckedChange = { v ->
-                        lyricTitle = v
-                        prefs.edit().putBoolean(SettingsActivity.KEY_LYRIC_TITLE, v).commit()
-                        onChange()
-                    },
-                )
-                // 只有开启“在播放控件中显示歌词”时，才显示它的附属开关
-                if (lyricTitle) {
-                    PrefSwitch(prefs, SettingsActivity.KEY_LYRIC_TITLE_RUBY, false, MiuixIcons.Regular.Edit,
-                        R.string.pref_lyric_title_ruby, R.string.pref_lyric_title_ruby_summary, onChange)
-                    PrefSwitch(prefs, SettingsActivity.KEY_LYRIC_TITLE_SPLIT, false, MiuixIcons.Regular.HorizontalSplit,
-                        R.string.pref_lyric_title_split, R.string.pref_lyric_title_split_summary, onChange)
-                    AnimPrefs(prefs, onChange)
+                FEATURE_GROUPS.forEachIndexed { i, g ->
+                    val n = countGroup(prefs, g)
+                    ArrowPreference(
+                        title = stringResource(g.title),
+                        summary = stringResource(g.summary),
+                        startAction = { RowIcon(g.icon) },
+                        endActions = {
+                            Text(
+                                if (n > 0) stringResource(R.string.group_on_count, n) else stringResource(R.string.group_off),
+                                fontSize = 14.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                            )
+                        },
+                        onClick = { open(i) },
+                    )
                 }
             }
         }
-        item {
-            SmallTitle(stringResource(R.string.settings_section_player))
-            Group { ChorusPrefs(prefs, onChange) }
-        }
-        item {
-            SmallTitle(stringResource(R.string.settings_section_fonts))
-            Group { FontPrefs(prefs, onChange) }
-        }
-        item {
-            SmallTitle(stringResource(R.string.settings_section_files))
-            Group {
-                PrefSwitch(prefs, SettingsActivity.KEY_TAG_FIX, false, MiuixIcons.Regular.Rename,
-                    R.string.pref_tag_fix, R.string.pref_tag_fix_summary, onChange)
-                PrefSwitch(prefs, SettingsActivity.KEY_IMPORT_FIX, false, MiuixIcons.Regular.Import,
-                    R.string.pref_import_fix, R.string.pref_import_fix_summary, onChange)
-            }
-        }
-        item {
-            SmallTitle(stringResource(R.string.settings_section_match))
-            Group {
-                MatchModePrefs(prefs, onChange)
-                PrefSwitch(prefs, SettingsActivity.KEY_MATCH_ALL, false, MiuixIcons.Regular.Playlist,
-                    R.string.pref_match_all, R.string.pref_match_all_summary, onChange)
-                PrefSwitch(prefs, SettingsActivity.KEY_MATCH_MANUAL, false, MiuixIcons.Regular.Search,
-                    R.string.pref_match_manual, R.string.pref_match_manual_summary, onChange)
+    }
+}
+
+/** 二级页面：一个分类里的全部开关，左上角返回 */
+@Composable
+private fun FeatureGroupPage(index: Int, prefs: SharedPreferences, enabledCount: MutableIntState, back: () -> Unit) {
+    val onChange = { enabledCount.intValue = countEnabled(prefs) }
+    val g = FEATURE_GROUPS[index]
+    val scrollBehavior: ScrollBehavior = MiuixScrollBehavior()
+    Column(modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) {
+        TopAppBar(
+            title = stringResource(g.title),
+            scrollBehavior = scrollBehavior,
+            navigationIcon = {
+                IconButton(onClick = back, modifier = Modifier.padding(start = 4.dp)) {
+                    Icon(MiuixIcons.Regular.Back, contentDescription = null, tint = MiuixTheme.colorScheme.onBackground)
+                }
+            },
+        )
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .overScrollVertical()
+                .scrollEndHaptic()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+            overscrollEffect = null,
+        ) {
+            when (index) {
+                0 -> item {
+                    Spacer(Modifier.height(12.dp))
+                    Group {
+                        PrefSwitch(prefs, SettingsActivity.KEY_FURIGANA, true, MiuixIcons.Regular.Notes,
+                            R.string.pref_furigana, R.string.pref_furigana_summary, onChange)
+                        PrefSwitch(prefs, SettingsActivity.KEY_RUBY_FIX, false, MiuixIcons.Regular.Edit,
+                            R.string.pref_ruby_fix, R.string.pref_ruby_fix_summary, onChange)
+                    }
+                }
+                1 -> item {
+                    Spacer(Modifier.height(12.dp))
+                    Group {
+                        var lyricTitle by remember { mutableStateOf(prefs.getBoolean(SettingsActivity.KEY_LYRIC_TITLE, false)) }
+                        SwitchPreference(
+                            title = stringResource(R.string.pref_lyric_title),
+                            summary = stringResource(R.string.pref_lyric_title_summary),
+                            startAction = { RowIcon(MiuixIcons.Regular.Play) },
+                            checked = lyricTitle,
+                            onCheckedChange = { v ->
+                                lyricTitle = v
+                                prefs.edit().putBoolean(SettingsActivity.KEY_LYRIC_TITLE, v).commit()
+                                onChange()
+                            },
+                        )
+                        // 只有开启“在播放控件中显示歌词”时，才显示它的附属开关
+                        if (lyricTitle) {
+                            PrefSwitch(prefs, SettingsActivity.KEY_LYRIC_TITLE_RUBY, false, MiuixIcons.Regular.Edit,
+                                R.string.pref_lyric_title_ruby, R.string.pref_lyric_title_ruby_summary, onChange)
+                            PrefSwitch(prefs, SettingsActivity.KEY_LYRIC_TITLE_SPLIT, false, MiuixIcons.Regular.HorizontalSplit,
+                                R.string.pref_lyric_title_split, R.string.pref_lyric_title_split_summary, onChange)
+                            AnimPrefs(prefs, onChange)
+                        }
+                    }
+                }
+                2 -> item {
+                    Spacer(Modifier.height(12.dp))
+                    Group { ChorusPrefs(prefs, onChange) }
+                }
+                3 -> item {
+                    Spacer(Modifier.height(12.dp))
+                    Group { FontPrefs(prefs, onChange) }
+                }
+                else -> {
+                    item {
+                        SmallTitle(stringResource(R.string.settings_section_files))
+                        Group {
+                            PrefSwitch(prefs, SettingsActivity.KEY_TAG_FIX, false, MiuixIcons.Regular.Rename,
+                                R.string.pref_tag_fix, R.string.pref_tag_fix_summary, onChange)
+                            PrefSwitch(prefs, SettingsActivity.KEY_IMPORT_FIX, false, MiuixIcons.Regular.Import,
+                                R.string.pref_import_fix, R.string.pref_import_fix_summary, onChange)
+                        }
+                    }
+                    item {
+                        SmallTitle(stringResource(R.string.settings_section_match))
+                        Group {
+                            MatchModePrefs(prefs, onChange)
+                            PrefSwitch(prefs, SettingsActivity.KEY_MATCH_ALL, false, MiuixIcons.Regular.Playlist,
+                                R.string.pref_match_all, R.string.pref_match_all_summary, onChange)
+                            PrefSwitch(prefs, SettingsActivity.KEY_MATCH_MANUAL, false, MiuixIcons.Regular.Search,
+                                R.string.pref_match_manual, R.string.pref_match_manual_summary, onChange)
+                        }
+                    }
+                }
             }
         }
     }
-
 }
 
 // ---------------------------------------------------------------- 设置

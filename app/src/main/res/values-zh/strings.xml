@@ -198,4 +198,14 @@
     <string name="font_import_failed">导入失败，这个文件不是支持的字体。</string>
     <string name="font_import_unavailable">模块未在 LSPosed 中启用，无法导入字体。</string>
     <string name="font_import_done">已导入 %1$s</string>
+    <string name="group_ruby">歌词注音</string>
+    <string name="group_ruby_summary">为日文歌词标注假名读音，并可修改注音</string>
+    <string name="group_control">播放控件</string>
+    <string name="group_control_summary">在通知栏和锁屏的播放控件中显示歌词</string>
+    <string name="group_player_summary">在进度条上标出副歌</string>
+    <string name="group_fonts_summary">更换 QQ音乐 界面、歌词和播放控件的字体</string>
+    <string name="group_local">本地歌曲</string>
+    <string name="group_local_summary">修正标签和导入，自动匹配本地歌曲</string>
+    <string name="group_on_count">已开启 %1$d 项</string>
+    <string name="group_off">未开启</string>
 </resources>

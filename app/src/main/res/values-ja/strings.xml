@@ -198,4 +198,14 @@
     <string name="font_import_failed">インポートできませんでした。対応しているフォントファイルではありません。</string>
     <string name="font_import_unavailable">モジュールが LSPosed で有効になっていないため、フォントをインポートできません。</string>
     <string name="font_import_done">%1$s をインポートしました</string>
+    <string name="group_ruby">歌詞のふりがな</string>
+    <string name="group_ruby_summary">日本語の歌詞にふりがなを付け、読みを修正できます</string>
+    <string name="group_control">再生コントロール</string>
+    <string name="group_control_summary">通知と画面ロックの再生コントロールに歌詞を表示します</string>
+    <string name="group_player_summary">シークバーにサビの位置を表示します</string>
+    <string name="group_fonts_summary">QQ音乐 の画面、歌詞、再生コントロールのフォントを変更します</string>
+    <string name="group_local">ローカルの曲</string>
+    <string name="group_local_summary">タグと取り込みを修正し、ローカルの曲を自動でマッチングします</string>
+    <string name="group_on_count">%1$d 件オン</string>
+    <string name="group_off">オフ</string>
 </resources>
