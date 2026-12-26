@@ -178,11 +178,26 @@ public final class Furigana {
             } catch (Throwable t) {
                 return in;
             }
+            if (ps == null) ps = tableParts(surf, r.start, r.reading);
             if (ps == null) continue;
             if (out == null) out = new ArrayList<>(in);
             out.set(i, new Ruby(r.start, r.end, r.reading, ps));
         }
         return out == null ? in : out;
+    }
+
+    private static List<Ruby> tableParts(String surf, int base, String reading) {
+        String lens = CHAR_PARTS.get(surf + Kana.toHiragana(reading));
+        if (lens == null || lens.length() != surf.length()) return null;
+        List<Ruby> ps = new ArrayList<>();
+        int at = 0;
+        for (int i = 0; i < lens.length(); i++) {
+            int n = lens.charAt(i) - '0';
+            if (n <= 0 || at + n > reading.length()) return null;
+            ps.add(new Ruby(base + i, base + i + 1, reading.substring(at, at + n)));
+            at += n;
+        }
+        return at == reading.length() ? ps : null;
     }
 
     private static List<Ruby> splitByChar(String surf, int base, String reading) throws Exception {
@@ -324,50 +339,68 @@ public final class Furigana {
     }
 
     // ---------- 词表（JMdict：全是汉字、两个字以上的词及读音），用来判断相邻的名词是不是一个复合词 ----------
-    /** 整个词表（每行“词\t读音”，按词排序）和每行的起点；不拆成 Map，省内存 */
-    private static volatile String words;
-    private static volatile int[] wordAt;
+    /** 按键排序的表（每行“键\t值”）：整张表存成一个字符串加每行起点，二分查找；不拆成 Map，省内存 */
+    static final class Table {
+        private final String path;
+        private volatile String all;
+        private volatile int[] at;
+
+        Table(String path) {
+            this.path = path;
+        }
+
+        /** 键对应的值；没有返回 null */
+        String get(String key) {
+            if (all == null) load();
+            String a = all;
+            int[] t = at;
+            int lo = 0, hi = t.length - 1;
+            while (lo <= hi) {
+                int mid = (lo + hi) >>> 1, st = t[mid], tab = a.indexOf('\t', st);
+                int c = compare(a, st, tab, key);
+                if (c == 0) {
+                    int e = a.indexOf('\n', tab);
+                    if (e > tab + 1 && a.charAt(e - 1) == '\r') e--; // 万一被转成 CRLF
+                    return a.substring(tab + 1, e);
+                }
+                if (c < 0) lo = mid + 1; else hi = mid - 1;
+            }
+            return null;
+        }
+
+        private synchronized void load() {
+            if (all != null) return;
+            StringBuilder b = new StringBuilder();
+            try (InputStream in = open(path)) {
+                java.io.Reader r = new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8);
+                char[] buf = new char[8192];
+                for (int n; (n = r.read(buf)) > 0; ) b.append(buf, 0, n);
+            } catch (Exception e) {
+                b.setLength(0);
+            }
+            int lines = 0;
+            for (int i = 0; i < b.length(); i++) if (b.charAt(i) == '\n') lines++;
+            int[] a = new int[lines];
+            for (int i = 0, k = 0, st = 0; i < b.length(); i++)
+                if (b.charAt(i) == '\n') { a[k++] = st; st = i + 1; }
+            at = a;
+            all = b.toString();
+        }
+    }
+
+    /** JMdict：全是汉字、两个字以上的词及读音（每行“词\t读音”），用来判断相邻的名词是不是一个复合词 */
+    private static final Table WORDS = new Table("com/gxgloveyoimiya/reqqmusic/words.txt");
 
     /** 词表里这个词的读音（平假名）；不是词表里的词返回 null。 */
     static String wordReading(String w) {
-        String all = words;
-        int[] at = wordAt;
-        if (all == null) {
-            synchronized (Furigana.class) {
-                if (words == null) {
-                    StringBuilder b = new StringBuilder();
-                    try (InputStream in = open("com/gxgloveyoimiya/reqqmusic/words.txt")) {
-                        java.io.Reader r = new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8);
-                        char[] buf = new char[8192];
-                        for (int n; (n = r.read(buf)) > 0; ) b.append(buf, 0, n);
-                    } catch (Exception e) {
-                        b.setLength(0);
-                    }
-                    int lines = 0;
-                    for (int i = 0; i < b.length(); i++) if (b.charAt(i) == '\n') lines++;
-                    int[] a = new int[lines];
-                    for (int i = 0, k = 0, start = 0; i < b.length(); i++)
-                        if (b.charAt(i) == '\n') { a[k++] = start; start = i + 1; }
-                    wordAt = a;
-                    words = b.toString();
-                }
-                all = words;
-                at = wordAt;
-            }
-        }
-        int lo = 0, hi = at.length - 1;
-        while (lo <= hi) {
-            int mid = (lo + hi) >>> 1, st = at[mid], tab = all.indexOf('\t', st);
-            int c = compare(all, st, tab, w);
-            if (c == 0) {
-                int e = all.indexOf('\n', tab);
-                if (e > tab + 1 && all.charAt(e - 1) == '\r') e--; // 词表万一被转成 CRLF
-                return all.substring(tab + 1, e);
-            }
-            if (c < 0) lo = mid + 1; else hi = mid - 1;
-        }
-        return null;
+        return WORDS.get(w);
     }
+
+    /**
+     * JmdictFurigana：词典读音拆不开的词（中継 ちゅう+けい 等），每行“词面+整词读音\t每个字读音的长度”。
+     * 只收了 withCharParts 自己拆不开的词；能拆开的结果和它一致。
+     */
+    private static final Table CHAR_PARTS = new Table("com/gxgloveyoimiya/reqqmusic/charparts.txt");
 
     /** all[from,to) 与 w 按字符比较（词表按 Unicode 码位排序，全是 BMP 汉字，和 String.compareTo 一致） */
     private static int compare(String all, int from, int to, String w) {
@@ -379,10 +412,6 @@ public final class Furigana {
         return (to - from) - w.length();
     }
 
-    /**
-     * 整词读音 d 和逐段拼出的读音只在某一段里不同（连浊 こと→ごと、促音 いち→いっ、小 しょう→こ）才采用；
-     * 好几段都不一样多半是同形的别的词（二度 にど／ふたたび），不用。
-     */
     /**
      * 词被折行切开时，每一半用的分段读音，要和整词读音对得上：
      * 整词读音就是各段拼起来的，照用；只在一段里不同（連濁 こと→ごと），把那一段改成整词里的读法；
