@@ -287,10 +287,16 @@ final class Fonts {
             Field f = Typeface.class.getDeclaredField("sSystemFontMap");
             f.setAccessible(true);
             Map<String, Typeface> m = (Map<String, Typeface>) f.get(null);
-            if (m != null) for (Map.Entry<String, Typeface> e : new java.util.ArrayList<>(m.entrySet())) {
-                if (!sansFamily(e.getKey()) || e.getValue() == null) continue;
-                Typeface t = load(spec, e.getValue().getWeight(), e.getValue().isItalic());
-                if (t != null) { m.put(e.getKey(), t); n++; }
+            if (m != null) {
+                // 系统字体表是只读的：复制一份改好再整个换掉
+                Map<String, Typeface> copy = new android.util.ArrayMap<>(m.size());
+                copy.putAll(m);
+                for (Map.Entry<String, Typeface> e : m.entrySet()) {
+                    if (!sansFamily(e.getKey()) || e.getValue() == null) continue;
+                    Typeface t = load(spec, e.getValue().getWeight(), e.getValue().isItalic());
+                    if (t != null) { copy.put(e.getKey(), t); n++; }
+                }
+                f.set(null, Collections.unmodifiableMap(copy));
             }
         } catch (Throwable e) {
             Log.w(Hook.TAG, "替换系统字体表失败: " + e);
