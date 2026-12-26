@@ -1494,6 +1494,16 @@ final class ControlRuby {
             if (holderField != null ? m.getParameterTypes().length != 0 : m.getParameterTypes().length != 1) continue;
             XposedBridge.hookMethod(m, new XC_MethodHook() {
                 @Override
+                protected void beforeHookedMethod(MethodHookParam p) {
+                    if (!animUi) return;
+                    try { // 换句动画：先把这一刻显示的歌词（连同假名）原样存下来，换句时拿它当“上一句”
+                        Object holder = holderField != null ? XposedHelpers.getObjectField(p.thisObject, holderField) : p.args[0];
+                        if (holder != null) snapshot((TextView) XposedHelpers.getObjectField(holder, "titleText"));
+                    } catch (Throwable ignored) {
+                    }
+                }
+
+                @Override
                 protected void afterHookedMethod(MethodHookParam p) {
                     try {
                         Object holder = holderField != null ? XposedHelpers.getObjectField(p.thisObject, holderField) : p.args[0];
@@ -1643,8 +1653,6 @@ final class ControlRuby {
     /** 歌名控件 → 上一次显示的那句、所属歌曲（换句动画用） */
     private static final Map<TextView, String> lastTitle = new java.util.WeakHashMap<>(), lastSong = new java.util.WeakHashMap<>();
 
-    /** 歌名控件 → 上一句显示时的字号（动画里按原样画出上一句） */
-    private static final Map<TextView, Float> lastSize = new java.util.WeakHashMap<>();
 
     /**
      * 同一首歌里换句时上滚（参考 QQ音乐 封面页的小歌词）：上一句和这一句一起往上滚，
@@ -1658,7 +1666,6 @@ final class ControlRuby {
         String s = String.valueOf(tv.getText());
         String old = lastTitle.put(tv, s);
         String oldSong = lastSong.put(tv, song);
-        Float oldSize = lastSize.put(tv, tv.getTextSize());
         // 只在同一首歌里一句换下一句时动；切歌、暂停回到歌名时直接换
         if (!lyric || song == null || !song.equals(oldSong) || old == null || old.equals(s) || !tv.isShown()) return;
         if (!(tv.getParent() instanceof android.view.ViewGroup) || tv.getHeight() <= 0) return;
@@ -1673,7 +1680,9 @@ final class ControlRuby {
         final float d = h * (0.3f + 0.7f * k); // 滚动距离：0.3 行到整整一行
         final float gap = 0.06f * k;            // 不在当前位置的一句缩小的比例
         final float feather = h * 0.5f; // 渐隐带的宽度
-        final OldLine ghost = new OldLine(tv, old, oldSize == null ? tv.getTextSize() : oldSize, feather);
+        Shot shot = shots.get(tv);
+        if (shot == null || !old.equals(shot.text)) return; // 没存到上一句的样子：直接换
+        final OldLine ghost = new OldLine(tv, shot.copy(), feather);
         final NewLine fresh = new NewLine(tv, feather);
         ghost.setBounds(0, 0, card.getWidth(), card.getHeight());
         fresh.setBounds(0, 0, card.getWidth(), card.getHeight());
@@ -1695,7 +1704,6 @@ final class ControlRuby {
                 fresh.dy = d * (1f - f);
                 fresh.fade = Math.max(0f, Math.min(1f, (f - 0.25f) / 0.5f));
                 fresh.scale = 1f - gap * (1f - f);
-                rubyAnim.put(tv, new float[]{fresh.dy, fresh.fade});
                 ghost.invalidateSelf();
                 fresh.invalidateSelf();
                 RubyLayer l = layers.get(card);
@@ -1734,7 +1742,7 @@ final class ControlRuby {
             fresh.dy = d;
             fresh.fade = 0f;
             fresh.scale = 1f - gap;
-            rubyAnim.put(tv, new float[]{d, 0f});
+            rubyAnim.put(tv, Boolean.TRUE);
             tv.setTag(ANIM_TAG, va);
             tv.setAlpha(0f);
             va.start();
@@ -1757,8 +1765,65 @@ final class ControlRuby {
         return tv.getLeft() + tv.getCompoundPaddingLeft();
     }
 
-    /** 正在换句的歌名控件 → {注音的位移, 注音的透明度}（动画期间控件本身透明，注音按这个画） */
-    static final Map<TextView, float[]> rubyAnim = new java.util.WeakHashMap<>();
+    /** 正在换句的歌名控件（动画期间控件本身透明，假名由两句的图层连同文字一起画，平时的注音层不画） */
+    static final Map<TextView, Boolean> rubyAnim = new java.util.WeakHashMap<>();
+
+    /** 一句歌词连同假名的样子：卡片宽、从假名顶端到歌名控件底端的一条图 */
+    static final class Shot {
+        android.graphics.Bitmap bmp;
+        float top;      // 图的顶端（卡片坐标）
+        float inkTop;   // 这一句（含假名）最高处
+        String text;
+
+        Shot copy() {
+            Shot c = new Shot();
+            c.bmp = bmp.copy(bmp.getConfig(), false);
+            c.top = top;
+            c.inkTop = inkTop;
+            c.text = text;
+            return c;
+        }
+    }
+
+    /** 歌名控件 → 最近一次存下的样子（反复复用同一张图） */
+    private static final Map<TextView, Shot> shots = new java.util.WeakHashMap<>();
+
+    /** 把歌名控件此刻的文字和假名画进一张图（换句动画的“上一句”）。动画进行中不存，那时控件是透明的占位 */
+    private static void snapshot(TextView tv) {
+        try {
+            if (tv == null || !(tv.getParent() instanceof android.view.ViewGroup) || rubyAnim.containsKey(tv)) return;
+            if (tv.getWidth() <= 0 || tv.getHeight() <= 0 || !tv.isShown()) return;
+            android.view.ViewGroup card = (android.view.ViewGroup) tv.getParent();
+            RubyLayer l = layers.get(card);
+            if (l != null && l.title() != tv) l = null;
+            float inkTop = tv.getTop();
+            if (l != null) {
+                float t = l.inkTop(tv);
+                if (!Float.isNaN(t)) inkTop = Math.min(inkTop, t);
+            }
+            float top = (float) Math.floor(inkTop) - 2;
+            int w = card.getWidth(), h = (int) Math.ceil(tv.getBottom() - top) + 2;
+            if (w <= 0 || h <= 0) return;
+            Shot sh = shots.get(tv);
+            if (sh == null) shots.put(tv, sh = new Shot());
+            if (sh.bmp == null || sh.bmp.getWidth() != w || sh.bmp.getHeight() != h) {
+                sh.bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+            } else {
+                sh.bmp.eraseColor(0);
+            }
+            Canvas bc = new Canvas(sh.bmp);
+            bc.translate(0, -top);
+            bc.save();
+            bc.translate(tv.getLeft(), tv.getTop());
+            tv.draw(bc);
+            bc.restore();
+            if (l != null) l.paint(bc);
+            sh.top = top;
+            sh.inkTop = inkTop;
+            sh.text = String.valueOf(tv.getText());
+        } catch (Throwable ignored) {
+        }
+    }
 
     /** 用一条竖直渐变把 saveLayer 里画好的内容按位置渐隐 */
     private static void maskV(Canvas c, Paint mask, float y0, int a0, float y1, int a1, float top, float bottom) {
@@ -1789,14 +1854,22 @@ final class ControlRuby {
         public void draw(Canvas c) {
             try {
                 float top = tv.getTop(), bottom = tv.getBottom();
-                int sc = c.saveLayer(0, top, c.getWidth(), bottom + dy + 1, null);
+                int sc = c.saveLayer(0, 0, c.getWidth(), bottom + dy + 1, null);
                 c.save();
                 c.scale(scale, scale, pivotX(tv), (top + bottom) / 2f + dy);
-                c.translate(tv.getLeft(), top + dy);
+                c.translate(0, dy);
+                c.save();
+                c.translate(tv.getLeft(), top);
                 tv.draw(c); // 控件自己的内容（不含它的透明度），样式和平时完全一样
                 c.restore();
+                // 假名和文字算一个整体：同样的位移、缩放、渐隐
+                if (tv.getParent() instanceof android.view.ViewGroup) {
+                    RubyLayer l = layers.get((android.view.ViewGroup) tv.getParent());
+                    if (l != null && l.title() == tv) l.paint(c);
+                }
+                c.restore();
                 // 透明度：整体 fade × 位置渐隐（这一行下边以上不透明，往下 feather 处全透明）
-                maskV(c, mask, bottom, Math.round(255 * fade), bottom + feather, 0, top, bottom + dy + 1);
+                maskV(c, mask, bottom, Math.round(255 * fade), bottom + feather, 0, 0, bottom + dy + 1);
                 c.restoreToCount(sc);
             } catch (Throwable ignored) {
             }
@@ -1807,47 +1880,32 @@ final class ControlRuby {
         @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
-    /** 滚出去的上一句：按歌名控件原来的位置、颜色和上一句的字号画出来，越过这一行上边的部分渐隐 */
+    /** 滚出去的上一句（连同假名，用换句前存下的图）：越过它自己最高处（假名顶端）的部分渐隐 */
     static final class OldLine extends android.graphics.drawable.Drawable {
         private final TextView tv;
-        private final android.text.TextPaint paint;
-        private final CharSequence text;
+        private final Shot shot;
         private final float feather;
         private final Paint mask = dstIn();
+        private final Paint bp = new Paint(Paint.FILTER_BITMAP_FLAG);
         float fade = 1f, dy, scale = 1f;
 
-        OldLine(TextView tv, String text, float size, float feather) {
+        OldLine(TextView tv, Shot shot, float feather) {
             this.tv = tv;
+            this.shot = shot;
             this.feather = feather;
-            paint = new android.text.TextPaint(tv.getPaint());
-            paint.setTextSize(size);
-            float avail = tv.getWidth() - tv.getCompoundPaddingLeft() - tv.getCompoundPaddingRight();
-            this.text = avail > 0 ? android.text.TextUtils.ellipsize(text, paint, avail, android.text.TextUtils.TruncateAt.END) : text;
         }
 
         @Override
         public void draw(Canvas c) {
             try {
-                int color = tv.getCurrentTextColor();
-                paint.setColor(color);
-                Paint.FontMetrics fm = paint.getFontMetrics();
-                float inner = tv.getHeight() - tv.getExtendedPaddingTop() - tv.getExtendedPaddingBottom();
-                float y = tv.getTop() + tv.getExtendedPaddingTop() + (inner - (fm.descent - fm.ascent)) / 2f - fm.ascent;
-                float w = paint.measureText(text, 0, text.length());
-                float avail = tv.getWidth() - tv.getCompoundPaddingLeft() - tv.getCompoundPaddingRight();
-                int hg = tv.getGravity() & android.view.Gravity.HORIZONTAL_GRAVITY_MASK;
-                float dx = hg == android.view.Gravity.CENTER_HORIZONTAL ? (avail - w) / 2f
-                        : (hg == android.view.Gravity.RIGHT || hg == android.view.Gravity.END) ? avail - w : 0f;
-                float x = tv.getLeft() + tv.getCompoundPaddingLeft() + Math.max(0f, dx);
-                float top = tv.getTop();
-                int sc = c.saveLayer(0, top + dy - 1, c.getWidth(), tv.getBottom(), null);
+                float bottom = shot.top + shot.bmp.getHeight();
+                int sc = c.saveLayer(0, shot.top + dy - feather - 1, c.getWidth(), bottom, null);
                 c.save();
-                c.scale(scale, scale, pivotX(tv), (top + tv.getBottom()) / 2f + dy);
-                c.drawText(text, 0, text.length(), x, y + dy, paint);
+                c.scale(scale, scale, pivotX(tv), (tv.getTop() + tv.getBottom()) / 2f + dy);
+                c.drawBitmap(shot.bmp, 0, shot.top + dy, bp);
                 c.restore();
-                // 透明度：文字本身的透明度 × fade × 位置渐隐（这一行上边以下不透明，往上 feather 处全透明）
-                int a = Math.round(Color.alpha(color) * fade);
-                maskV(c, mask, top - feather, 0, top, a, top + dy - 1, tv.getBottom());
+                // 透明度：fade × 位置渐隐（静止时最高处以下不透明；往上 feather 处全透明），从头顶开始消失
+                maskV(c, mask, shot.inkTop - feather, 0, shot.inkTop, Math.round(255 * fade), shot.top + dy - feather - 1, bottom);
                 c.restoreToCount(sc);
             } catch (Throwable ignored) {
             }
@@ -1971,8 +2029,22 @@ final class ControlRuby {
             invalidateSelf();
         }
 
+        /** 最近一次画出的假名最高处（卡片坐标，不含动画位移）；没画假名为 NaN */
+        private float ink = Float.NaN;
+
+        float inkTop(TextView tv) {
+            return tv == title.get() && pos != null && text != null && text.contentEquals(tv.getText()) ? ink : Float.NaN;
+        }
+
         @Override
         public void draw(Canvas c) {
+            TextView tv = title.get();
+            if (tv != null && rubyAnim.containsKey(tv)) return; // 换句动画期间由两句的图层连同文字一起画
+            paint(c);
+        }
+
+        /** 按歌名控件现在的位置画假名（换句动画的图层会先自己平移、缩放画布再调用） */
+        void paint(Canvas c) {
             TextView tv = title.get();
             if (tv == null || pos == null || tv.getVisibility() != android.view.View.VISIBLE || !text.contentEquals(tv.getText())) return;
             android.text.Layout l = tv.getLayout();
@@ -1982,14 +2054,15 @@ final class ControlRuby {
             rp.set(p);
             rp.setTextSize(p.getTextSize() * 0.5f);
             rp.setColor(tv.getCurrentTextColor());
-            float[] an = rubyAnim.get(tv); // 换句动画期间：控件本身透明，注音跟着滚上来的这一句
-            rp.setAlpha(Math.round(Color.alpha(tv.getCurrentTextColor()) * (an != null ? an[1] : tv.getAlpha())));
+            // 换句动画期间控件本身透明，假名按文字本身的透明度画（整体的淡入淡出由图层负责）
+            rp.setAlpha(Math.round(Color.alpha(tv.getCurrentTextColor()) * (rubyAnim.containsKey(tv) ? 1f : tv.getAlpha())));
             // 假名紧贴汉字的实际顶端：汉字字形顶端 − 小间隙 − 假名字形底端
             p.getTextBounds("国", 0, 1, bounds);
             int kanjiTop = bounds.top;
             rp.getTextBounds("あ", 0, 1, bounds);
-            float y = tv.getTop() + tv.getTranslationY() + (an != null ? an[0] : 0f) + tv.getExtendedPaddingTop() + l.getLineBaseline(0)
+            float y = tv.getTop() + tv.getTranslationY() + tv.getExtendedPaddingTop() + l.getLineBaseline(0)
                     + kanjiTop - p.getTextSize() * 0.06f - bounds.bottom;
+            ink = y + bounds.top; // 假名字形最高处
             float left = tv.getLeft() + tv.getTranslationX() + tv.getCompoundPaddingLeft() - tv.getScrollX();
             int visibleEnd = l.getEllipsisCount(0) > 0 ? l.getEllipsisStart(0) : l.getLineEnd(0); // 省略号之后的字没画出来，不标
             int n = pos.length;
