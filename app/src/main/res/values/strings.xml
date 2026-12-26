@@ -86,13 +86,13 @@
     <string name="pref_lyric_title">Show lyrics in media controls</string>
     <string name="pref_lyric_title_summary">Shows lyrics line by line in the media controls on the notification shade and lock screen, even without Bluetooth (using QQ Music\'s Bluetooth lyrics). While on, the artist line shows \"Title · Artist\"</string>
     <string name="pref_lyric_title_ruby">Add furigana to lyrics in media controls</string>
-    <string name="pref_lyric_title_ruby_summary">Shows readings above Japanese lyrics in the media controls. Requires \"Show lyrics in media controls\". Requires System UI in the module\'s LSPosed scope; takes effect after restarting the phone</string>
+    <string name="pref_lyric_title_ruby_summary">Shows readings above Japanese lyrics in the media controls. Requires \"Show lyrics in media controls\". HyperOS only. Requires System UI in the module\'s LSPosed scope; takes effect after restarting the phone</string>
     <string name="pref_lyric_title_split">Split long lines in media controls</string>
     <string name="pref_lyric_title_anim">Animate line changes in media controls</string>
     <string name="pref_lyric_title_anim_level">Animation strength</string>
     <string name="pref_lyric_title_anim_level_summary">%1$d. Higher values scroll farther and scale more. Takes effect after restarting the phone</string>
-    <string name="pref_lyric_title_anim_summary">When the next line comes, the previous line slides up and out and the next one slides in from below. Requires \"Show lyrics in media controls\". Requires System UI in the module\'s LSPosed scope; takes effect after restarting the phone</string>
-    <string name="pref_lyric_title_split_summary">Splits lines that don\'t fit into shorter parts and shows them one after another, following the original timing; lines that can\'t be split are shown smaller. Requires \"Show lyrics in media controls\". Showing lines smaller requires System UI in the module\'s LSPosed scope; takes effect after restarting the phone</string>
+    <string name="pref_lyric_title_anim_summary">When the next line comes, the previous line slides up and out and the next one slides in from below. Requires \"Show lyrics in media controls\". HyperOS only. Requires System UI in the module\'s LSPosed scope; takes effect after restarting the phone</string>
+    <string name="pref_lyric_title_split_summary">Splits lines that don\'t fit into shorter parts and shows them one after another, following the original timing; lines that can\'t be split are shown smaller. Requires \"Show lyrics in media controls\". Showing lines smaller works on HyperOS only and requires System UI in the module\'s LSPosed scope; takes effect after restarting the phone</string>
     <string name="pref_tag_fix">Fix local song tags</string>
     <string name="pref_tag_fix_summary">Re-reads title, artist and album with the system parser to fix missing or garbled tags; without tags, removes track numbers from file names. Applies to songs scanned from now on</string>
     <string name="pref_import_fix">Tell imported songs from downloads</string>
@@ -179,7 +179,7 @@
     <string name="pref_font_lyric">Change the lyrics font</string>
     <string name="pref_font_lyric_summary">Shows lyrics, and the song title, artist and \"制作团队\" button on the playback page, in the chosen font. You can set a font for each language; other languages use the default font. You can also long-press a line on the playback page and choose \"Lyrics font\". Takes effect after restarting QQ Music</string>
     <string name="pref_font_ctrl">Change the playback control font</string>
-    <string name="pref_font_ctrl_summary">Shows lyrics, title and artist in QQ Music\'s media controls in the chosen font; other apps are not affected. Requires System UI in the module\'s LSPosed scope; takes effect after restarting the phone</string>
+    <string name="pref_font_ctrl_summary">Shows lyrics, title and artist in QQ Music\'s media controls in the chosen font; other apps are not affected. HyperOS only. Requires System UI in the module\'s LSPosed scope; takes effect after restarting the phone</string>
     <string name="pref_font_ctrl_pick">Control font</string>
     <string name="font_lang_default">Default</string>
     <string name="font_lang_ja">Japanese</string>
