@@ -129,12 +129,13 @@ final class ControlTiming {
         List<?> list = k == null ? null : (List<?>) fSentences.get(k);
         if (!timed(list)) return;
         int i = fIdx.getInt(c);
-        long now = now();
+        long now = progress();
         // 到点了（或已过点，QQ音乐 自己会追上）。连着蓝牙时 QQ音乐 会把进度加上耳机延迟，所以留 1 秒余量
         if (i >= 0 && i < list.size() && start(list.get(i)) - now <= 1000) return;
         long key = fKey.getLong(c);
         long t = android.os.SystemClock.uptimeMillis();
-        if (key == fixKey && i == fixFrom && t - fixTime < 5000) return; // 刚改过同一处：不来回改
+        // 刚改过同一处：不来回改（刚换歌、进度还是上一首的时候除外，那时 QQ音乐 会接连按旧进度定下标）
+        if (!stale && key == fixKey && i == fixFrom && t - fixTime < 5000) return;
         fixKey = key;
         fixFrom = i;
         fixTime = t;
@@ -152,6 +153,7 @@ final class ControlTiming {
         Object song = p.args[1];
         if (song == null) return;
         long key = (Long) mSongKey.invoke(song);
+        long now = progress();
         curName = (String) mSongName.invoke(song);
         curSinger = (String) mSinger.invoke(song);
         Object u = p.args[6];
@@ -165,14 +167,14 @@ final class ControlTiming {
         Object k = c != null && fKey.getLong(c) == key ? fLyric.get(c) : null;
         List<?> list = k == null ? null : (List<?>) fSentences.get(k);
         if (timed(list)) {
-            int at = indexAt(list, now(), true);
+            int at = indexAt(list, now, true);
             if (at < 0) at = firstText(list); // 前奏：先显示第一句
             if (at >= 0) pick = list.get(at);
         } else if (shownKey == key) {
             pick = shownSentence; // 歌词对象暂时拿不到（例如正在重新加载）：接着显示上一句
         }
         if (pick == null) return; // 没有歌词的歌、歌词还没加载：照旧显示歌名
-        Log.i(Hook.TAG, "控件歌词：歌名一栏改显示歌词“" + fText.get(pick) + "”（进度 " + now() + "ms，" + (list == null ? "上一句" : "第 " + list.indexOf(pick) + " 句") + "）");
+        Log.i(Hook.TAG, "控件歌词：歌名一栏改显示歌词“" + fText.get(pick) + "”（进度 " + now + "ms，" + (list == null ? "上一句" : "第 " + list.indexOf(pick) + " 句") + "）");
         p.args[6] = pick;
         if (p.args[7] == null && k != null) p.args[7] = k;
         remember(key, pick, (String) fText.get(pick));
@@ -233,6 +235,40 @@ final class ControlTiming {
     }
 
     // ---------------- 工具 ----------------
+
+    /** 最近一次见到的歌曲及换到它的时间（uptime） */
+    private static long progKey = Long.MIN_VALUE, progSince;
+    /** 最近一次 progress() 是否把上一首的进度按 0 算了 */
+    private static volatile boolean stale;
+    private static long staleLogged = Long.MIN_VALUE;
+
+    /**
+     * 这首歌的播放进度。刚换歌的一小会儿里，播放器报的可能还是上一首的进度（例如上一首自然播完时停在结尾），
+     * 照它找句子会闪出这首歌中间随便一句；所以换歌后 1.5 秒内，进度比“换歌到现在的时间”还多出 1.5 秒以上的，按 0 算。
+     * 进程里第一次见到的歌（例如接着上次的位置播放）不受影响。
+     */
+    private static synchronized long progress() throws Exception {
+        Object player = mPlayer.invoke(null);
+        if (player == null) return 0;
+        Object song = mSong.invoke(player);
+        long key = song == null ? Long.MIN_VALUE + 1 : (Long) mSongKey.invoke(song); // 按播放器当前的歌算，不随调用方来回变
+        long t = android.os.SystemClock.uptimeMillis();
+        if (key != progKey) {
+            boolean first = progKey == Long.MIN_VALUE;
+            progKey = key;
+            progSince = first ? t - 10_000 : t;
+        }
+        long now = (Long) mTime.invoke(player), since = t - progSince;
+        stale = since < 1500 && now > since + 1500;
+        if (stale) {
+            if (staleLogged != key) {
+                staleLogged = key;
+                Log.i(Hook.TAG, "控件歌词：刚换歌，播放器的进度 " + now + "ms 还是上一首的，按 0 算");
+            }
+            return 0;
+        }
+        return now;
+    }
 
     private static long now() throws Exception {
         Object player = mPlayer.invoke(null);
