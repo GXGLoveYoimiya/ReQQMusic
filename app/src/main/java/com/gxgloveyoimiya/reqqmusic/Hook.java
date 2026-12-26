@@ -1188,6 +1188,20 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         if (p.getStyle() != Paint.Style.FILL) rp.setStrokeWidth(p.getStrokeWidth() * RUBY_SCALE);
         // 正文字形顶部约在基线上方 0.88 个字号处，注音基线再往上留一点空隙
         float baseline = y - size * 0.92f;
+        // 换了字体时字形高低不同（圆体的假名偏低、汉字偏高）：按实际字形再算一次，取更高的那个，注音不压到汉字
+        if (Fonts.lyricOn) {
+            try {
+                android.graphics.Rect tb = new android.graphics.Rect(), rb = new android.graphics.Rect();
+                p.getTextBounds(s, 0, s.length(), tb);
+                StringBuilder all = new StringBuilder();
+                for (Furigana.Ruby r : rubies) if (r.start >= off && r.start < end) all.append(r.reading);
+                if (all.length() > 0 && !tb.isEmpty()) {
+                    rp.getTextBounds(all.toString(), 0, all.length(), rb);
+                    baseline = Math.min(baseline, y + tb.top - size * 0.06f - rb.bottom);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
         // 画笔若带渐变（封面页单行歌词是竖直渐变，只覆盖正文那一行），注音会落进透明区：
         // 画注音期间把渐变往上平移同样距离，画完恢复。
         android.graphics.Shader sh = p.getShader();
