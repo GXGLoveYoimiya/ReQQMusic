@@ -190,7 +190,7 @@ final class RubyFix {
             XposedHelpers.findAndHookMethod(g, "onLongPress", MotionEvent.class, new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam p) {
-                    if (!on) return;
+                    if (!on && !Fonts.lyricOn) return;
                     try {
                         if (longPress(p, cl)) p.setResult(null);
                     } catch (Throwable t) {
@@ -227,7 +227,7 @@ final class RubyFix {
         if (idx < 0 || idx >= ss.size()) { Log.i(Hook.TAG, "注音纠错：长按交回 QQ（6）"); return false; }
         String line = (String) ss.get(idx)[0];
         // 只有日文歌、这一句有汉字时才给“修改注音”
-        boolean canFix = line != null && Kana.hasKanji(line) && Hook.japaneseSong(ss);
+        boolean canFix = on && line != null && Kana.hasKanji(line) && Hook.japaneseSong(ss);
         Activity a = activityOf(sv.getContext());
         if (a == null) a = activityOf(sv.getRootView().getContext());
         if (a == null) a = topActivity();
@@ -250,7 +250,8 @@ final class RubyFix {
         };
         View more = findShown(a.getWindow().getDecorView(), a.getResources().getIdentifier(Q.LYRIC_MENU_BUTTON, "id", a.getPackageName()));
         Runnable settings = more == null ? null : more::performClick;
-        showMenu(a, Math.round(e.getRawX()), Math.round(e.getRawY()), canFix ? () -> show(fa, line, fSong) : null, poster, settings);
+        Runnable font = Fonts.lyricOn ? () -> FontPick.show(fa, line) : null;
+        showMenu(a, Math.round(e.getRawX()), Math.round(e.getRawY()), canFix ? () -> show(fa, line, fSong) : null, font, poster, settings);
         return true;
     }
 
@@ -319,7 +320,7 @@ final class RubyFix {
      * 在手指按下的位置弹一个小菜单：竖排几行，每行左边线条图标、右边文字（样式照 QQ音乐 歌词面板下半部分的列表）。
      * 下面放得下就放在手指下方，放不下才放到上方；左右靠近屏幕边缘时往里收。
      */
-    private static void showMenu(Activity a, int x, int y, Runnable fix, Runnable poster, Runnable settings) {
+    private static void showMenu(Activity a, int x, int y, Runnable fix, Runnable font, Runnable poster, Runnable settings) {
         boolean night = MatchUi.night(a);
         int cardColor = night ? 0xFF2A2A2D : 0xFFFFFFFF;
         int textColor = night ? 0xFFEDEDED : 0xFF1A1A1A;
@@ -350,6 +351,7 @@ final class RubyFix {
         List<Integer> icons = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
         if (fix != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_fix)); icons.add(Icon.RUBY); acts.add(fix); }
+        if (font != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_font)); icons.add(Icon.FONT); acts.add(font); }
         labels.add(MatchUi.t(R.string.rubyfix_menu_poster)); icons.add(Icon.POSTER); acts.add(poster);
         if (settings != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_more)); icons.add(Icon.MORE); acts.add(settings); }
 
@@ -402,7 +404,7 @@ final class RubyFix {
 
     /** 菜单里的线条图标，画在给定区域正中（和 QQ 面板里的图标同一路） */
     private static final class Icon extends android.graphics.drawable.Drawable {
-        static final int RUBY = 0, POSTER = 1, MORE = 2;
+        static final int RUBY = 0, POSTER = 1, MORE = 2, FONT = 3;
         private final int type;
         private final float d;
         private final android.graphics.Paint stroke = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
@@ -443,6 +445,13 @@ final class RubyFix {
                     p.lineTo(cx + 10 * u, cy + 6 * u);
                     c.drawPath(p, stroke);
                     c.drawCircle(cx + 4 * u, cy - 5 * u, 2 * u, stroke);
+                    break;
+                }
+                case FONT: { // 大写 A + 小写 a
+                    fill.setTextSize(17 * u);
+                    c.drawText("A", cx - 3.5f * u, cy + 6 * u, fill);
+                    fill.setTextSize(12 * u);
+                    c.drawText("a", cx + 6 * u, cy + 6 * u, fill);
                     break;
                 }
                 default: { // 和歌词页底部“词”按钮一样：圆角框里一个“词”

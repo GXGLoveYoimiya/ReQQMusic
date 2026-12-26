@@ -158,10 +158,12 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             Log.w(TAG, "挂钩应用启动失败: " + e);
         }
         if (Fonts.lyricOn) try { Fonts.installLyric(cl); } catch (Throwable t) { Log.w(TAG, "歌词字体: " + t); }
+        // 长按歌词菜单：修改注音（要开注音）、歌词字体（要开歌词字体）任一项开着就挂上
+        RubyFix.on = furigana && pref(SettingsActivity.KEY_RUBY_FIX);
+        if (RubyFix.on || Fonts.lyricOn) RubyFix.init(cl);
         if (!furigana) { Log.i(TAG, "振假名已关闭"); return; }
         if (!skip("load")) hookLoad(cl);
         if (!skip("wrap")) WordWrap.init(cl);
-        if (pref(SettingsActivity.KEY_RUBY_FIX)) { RubyFix.on = true; RubyFix.init(cl); }
         // 记下界面上的歌词控件：注音在后台算好后让它们重画一次（暂停时 QQ音乐 不会自己重画，注音就一直出不来）
         try {
             XposedBridge.hookAllConstructors(XposedHelpers.findClass("com.lyricengine.ui.base.BaseLyricView", cl), new XC_MethodHook() {

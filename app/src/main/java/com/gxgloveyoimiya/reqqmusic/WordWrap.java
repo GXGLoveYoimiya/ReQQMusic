@@ -102,6 +102,16 @@ final class WordWrap {
     }
 
     /** 注音算好后：之前折行把注音词拆开了的句子，用当初的参数重新折一次（在主线程） */
+    /** 换了歌词字体：所有句子按新字体重新折行 */
+    static void rewrapAll() {
+        if (sentenceWrap == null) return;
+        List<Map.Entry<Object, Object[]>> list;
+        synchronized (lastArgs) { list = new ArrayList<>(lastArgs.entrySet()); }
+        for (Map.Entry<Object, Object[]> e : list) {
+            try { sentenceWrap.invoke(e.getKey(), e.getValue()); } catch (Throwable t) { Log.w(Hook.TAG, "重新折行: " + t); }
+        }
+    }
+
     static void rewrapSplitWords() {
         if (sentenceWrap == null) return;
         List<Map.Entry<Object, Object[]>> list;

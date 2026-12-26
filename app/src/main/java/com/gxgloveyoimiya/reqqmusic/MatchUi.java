@@ -55,7 +55,7 @@ final class MatchUi {
     private static final ExecutorService IO = Executors.newFixedThreadPool(2);
     private static final ExecutorService COVER_IO = Executors.newFixedThreadPool(4);
     private static final LruCache<String, Bitmap> COVERS = new LruCache<>(60);
-    private static final int GREEN = 0xFF1ECF73;
+    static final int GREEN = 0xFF1ECF73;
     static final int GREEN_SOFT = 0x401ECF73;
     static final int GREEN_TEXT = GREEN;
     /** 列表里标“时长一致”的误差：在线时长按整秒给，2 秒内算同一个版本 */

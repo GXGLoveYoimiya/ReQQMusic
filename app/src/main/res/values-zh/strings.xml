@@ -208,4 +208,8 @@
     <string name="group_local_summary">修正标签和导入，自动匹配本地歌曲</string>
     <string name="group_on_count">已开启 %1$d 项</string>
     <string name="group_off">未开启</string>
+    <string name="rubyfix_menu_font">歌词字体</string>
+    <string name="font_pick_lyric_title">歌词字体（%1$s）</string>
+    <string name="font_pick_lyric_hint">这首歌识别为%1$s，所选字体用于所有%1$s歌词，立即生效。</string>
+    <string name="font_pick_lyric_hint_default">默认字体用于没有单独设置字体的语言，立即生效。</string>
 </resources>

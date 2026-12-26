@@ -42,5 +42,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- QQ音乐 里长按歌词改了字体后，发到这里保存进设置 -->
+        <receiver
+            android:name=".FontReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.gxgloveyoimiya.reqqmusic.SET_LYRIC_FONT" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

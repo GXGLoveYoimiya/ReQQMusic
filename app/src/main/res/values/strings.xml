@@ -208,4 +208,8 @@
     <string name="group_local_summary">Fix tags and imports, and match local songs automatically</string>
     <string name="group_on_count">%1$d on</string>
     <string name="group_off">Off</string>
+    <string name="rubyfix_menu_font">Lyrics font</string>
+    <string name="font_pick_lyric_title">Lyrics font (%1$s)</string>
+    <string name="font_pick_lyric_hint">Used for all lyrics in this language (%1$s). Takes effect immediately.</string>
+    <string name="font_pick_lyric_hint_default">Used for lyrics in languages without their own font. Takes effect immediately.</string>
 </resources>

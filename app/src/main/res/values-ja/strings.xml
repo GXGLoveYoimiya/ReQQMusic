@@ -208,4 +208,8 @@
     <string name="group_local_summary">タグと取り込みを修正し、ローカルの曲を自動でマッチングします</string>
     <string name="group_on_count">%1$d 件オン</string>
     <string name="group_off">オフ</string>
+    <string name="rubyfix_menu_font">歌詞のフォント</string>
+    <string name="font_pick_lyric_title">歌詞のフォント（%1$s）</string>
+    <string name="font_pick_lyric_hint">この曲は%1$sと判定されました。選んだフォントは%1$sのすべての歌詞に適用され、すぐに反映されます。</string>
+    <string name="font_pick_lyric_hint_default">デフォルトのフォントは、個別に設定していない言語の歌詞に適用され、すぐに反映されます。</string>
 </resources>
