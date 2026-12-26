@@ -26,9 +26,11 @@ final class PlayerTitle {
 
     static volatile boolean font, ruby;
 
-    /** 歌名、歌手控件的资源名（QQ音乐 21.0.7.8） */
-    private static final String ID_TITLE = "l2x", ID_SINGER = "kqz";
-    private static int idTitle = -1, idSinger = -1;
+    /** 歌名、歌手、歌词页歌手旁“制作团队”按钮的资源名（QQ音乐 21.0.7.8） */
+    private static final String ID_TITLE = "l2x", ID_SINGER = "kqz", ID_CREDITS = "l4r";
+    /** 它们在播放页里的上一级容器：歌名 l33；歌手 kr7（封面页）、kr3（歌词页）；“制作团队” kr3 */
+    private static final String P_TITLE = "l33", P_SINGER_COVER = "kr7", P_SINGER_LYRIC = "kr3";
+    private static int idTitle = -1, idSinger = -1, idCredits = -1, pTitle, pCover, pLyric;
 
     /** 控件 → QQ音乐 自己设的字体 */
     private static final Map<TextView, Typeface> orig = Collections.synchronizedMap(new java.util.WeakHashMap<>());
@@ -73,9 +75,9 @@ final class PlayerTitle {
                     int k = kind(tv);
                     if (k == 0) return;
                     if (font) refont(tv);
-                    if (k == 1) {
-                        titles.put(tv, Boolean.TRUE);
-                        if (ruby) annotate(tv);
+                    if (k <= 2) {
+                        titles.put(tv, k == 1 ? Boolean.TRUE : Boolean.FALSE);
+                        if (ruby) annotate(tv, k == 1);
                     }
                 } catch (Throwable e) {
                     Log.w(Hook.TAG, "播放页歌名: " + e);
@@ -85,7 +87,7 @@ final class PlayerTitle {
         Log.i(Hook.TAG, "播放页歌名：已挂钩（字体 " + font + "，注音 " + ruby + "）");
     }
 
-    /** 1 = 歌名，2 = 歌手，0 = 别的控件 */
+    /** 1 = 歌名，2 = 歌手，3 =“制作团队”，0 = 别的控件 */
     private static int kind(TextView tv) {
         int id = tv.getId();
         if (id == android.view.View.NO_ID) return 0;
@@ -95,10 +97,21 @@ final class PlayerTitle {
             android.content.res.Resources r = app.getResources();
             idTitle = r.getIdentifier(ID_TITLE, "id", "com.tencent.qqmusic");
             idSinger = r.getIdentifier(ID_SINGER, "id", "com.tencent.qqmusic");
+            idCredits = r.getIdentifier(ID_CREDITS, "id", "com.tencent.qqmusic");
+            pTitle = r.getIdentifier(P_TITLE, "id", "com.tencent.qqmusic");
+            pCover = r.getIdentifier(P_SINGER_COVER, "id", "com.tencent.qqmusic");
+            pLyric = r.getIdentifier(P_SINGER_LYRIC, "id", "com.tencent.qqmusic");
             if (idTitle <= 0) return 0;
         }
-        int k = id == idTitle && idTitle != 0 ? 1 : id == idSinger && idSinger != 0 ? 2 : 0;
+        int k = id == idTitle ? 1 : id == idSinger && id > 0 ? 2 : id == idCredits && id > 0 ? 3 : 0;
         if (k == 0) return 0;
+        // 歌曲列表等地方也有同名的控件：按播放页里的上一级容器区分（还没放进容器时先不管，放进去后设文字时再处理）
+        android.view.ViewParent par = tv.getParent();
+        int pid = par instanceof android.view.View ? ((android.view.View) par).getId() : 0;
+        if (pid == 0 || pid == android.view.View.NO_ID) return 0;
+        if (k == 1 && pid != pTitle) return 0;
+        if (k == 2 && pid != pCover && pid != pLyric) return 0;
+        if (k == 3 && pid != pLyric) return 0;
         // 同名的 id 也可能出现在别的页面
         android.content.Context c = tv.getContext();
         while (c instanceof android.content.ContextWrapper && !(c instanceof android.app.Activity))
@@ -139,7 +152,8 @@ final class PlayerTitle {
                 try {
                     if (!tv.isAttachedToWindow()) continue;
                     if (font) refont(tv);
-                    if (ruby && titles.containsKey(tv)) annotate(tv);
+                    Boolean isTitle = titles.get(tv);
+                    if (ruby && isTitle != null) annotate(tv, isTitle);
                 } catch (Throwable e) {
                     Log.w(Hook.TAG, "播放页歌名: " + e);
                 }
@@ -149,23 +163,28 @@ final class PlayerTitle {
 
     // ---------------------------------------------------------------- 注音
 
-    private static void annotate(TextView tv) {
+    /** 歌名：日文的部分标读音；歌手：只标名单里有的名字 */
+    private static void annotate(TextView tv, boolean title) {
         CharSequence cs = tv.getText();
         if (cs == null || cs.length() == 0) return;
-        if (cs instanceof Spanned && ((Spanned) cs).getSpans(0, cs.length(), Ruby.class).length > 0) return;
         String text = cs.toString();
-        if (!Kana.hasKanji(text)) return;
-        // 只给日文歌名注音：带假名，或这首歌已判断为日文歌
-        if (!Kana.hasKana(text) && Fonts.songLang != Fonts.JA) return;
-        List<Furigana.Ruby> rs = cache.get(text);
+        boolean has = cs instanceof Spanned && ((Spanned) cs).getSpans(0, cs.length(), Ruby.class).length > 0;
+        boolean ok = Kana.hasKanji(text) && (!title || japaneseTitle(text));
+        if (!ok) {
+            if (has) { own.set(Boolean.TRUE); try { tv.setText(text); } finally { own.remove(); } } // 之前标错了：去掉
+            return;
+        }
+        if (has) return;
+        String key = (title ? "T:" : "S:") + text;
+        List<Furigana.Ruby> rs = cache.get(key);
         if (rs != null) { apply(tv, text, rs); return; }
-        if (!pending.add(text)) return;
+        if (!pending.add(key)) return;
         Hook.worker.execute(() -> {
             List<Furigana.Ruby> r;
-            try { r = Hook.titleLine(text, text.length()); }
+            try { r = title ? Hook.titleLine(text, text.length()) : Furigana.nameRubies(text, 0, text.length(), null); }
             catch (Throwable e) { Log.w(Hook.TAG, "播放页歌名注音: " + e); r = Collections.emptyList(); }
-            finally { pending.remove(text); }
-            cache.put(text, r);
+            finally { pending.remove(key); }
+            cache.put(key, r);
             Hook.scheduleRelease();
             final List<Furigana.Ruby> fr = r;
             tv.post(() -> {
@@ -173,6 +192,19 @@ final class PlayerTitle {
                 if (now != null && now.toString().equals(text)) apply(tv, text, fr);
             });
         });
+    }
+
+    /**
+     * 歌名是不是日文：带假名就是；只有汉字的（“群青”和中文歌名分不出来）要这首歌的歌词是日文，
+     * 而且歌词里出现了这个歌名（确认是这首歌的歌词，不是上一首的）。
+     */
+    private static boolean japaneseTitle(String text) {
+        int cut = text.length();
+        for (int k = 0; k < text.length(); k++) if ("(（[【".indexOf(text.charAt(k)) >= 0) { cut = k; break; }
+        String main = text.substring(0, cut).trim();
+        if (Kana.hasKana(main)) return true;
+        if (main.isEmpty() || Kana.hasChineseOnly(main)) return false;
+        return Fonts.songLang == Fonts.JA && Fonts.lyricsContain(main);
     }
 
     private static void apply(TextView tv, String text, List<Furigana.Ruby> rs) {
@@ -203,15 +235,24 @@ final class PlayerTitle {
             if (tf != null && tf.getWeight() > 500) small.setTypeface(Typeface.create(tf, 500, false));
         }
 
+        private final android.graphics.Rect box = new android.graphics.Rect();
+
+        /** 假名的基线（相对汉字基线）：贴着汉字实际的顶端往上一点，不按字体的行高（字体组的行高很大，会离得很远） */
+        private float rubyBaseline(Paint p) {
+            p.getTextBounds("国", 0, 1, box);
+            return box.top - p.getTextSize() * 0.06f - small.descent();
+        }
+
         @Override
         public int getSize(Paint p, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
             prep(p);
             float w = p.measureText(text, start, end), rw = small.measureText(reading);
             if (fm != null) {
                 p.getFontMetricsInt(fm);
-                int extra = Math.round(small.getTextSize() * 1.05f);
-                fm.ascent -= extra;
-                fm.top -= extra;
+                // 假名的顶端要放得下：不够才把这一行加高
+                int need = (int) Math.floor(rubyBaseline(p) + small.ascent());
+                if (need < fm.ascent) fm.ascent = need;
+                if (need < fm.top) fm.top = need;
             }
             return Math.round(Math.max(w, rw));
         }
@@ -222,10 +263,9 @@ final class PlayerTitle {
             float w = p.measureText(text, start, end), rw = small.measureText(reading);
             float total = Math.max(w, rw);
             c.drawText(text, start, end, x + (total - w) / 2, y, p);
-            Paint.FontMetrics fm = p.getFontMetrics();
             small.setColor(p.getColor());
             small.setAlpha(Math.round(p.getAlpha() * 0.85f));
-            c.drawText(reading, x + (total - rw) / 2, y + fm.ascent - small.descent() * 0.4f, small);
+            c.drawText(reading, x + (total - rw) / 2, y + rubyBaseline(p), small);
         }
     }
 }

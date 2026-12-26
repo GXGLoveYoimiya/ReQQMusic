@@ -190,6 +190,14 @@ final class Fonts {
                 lyric[HANS], lyric[HANT], lyric[JA], lyric[KO], lyric[LATIN]}, weight, italic);
     }
 
+    /** 当前这首歌的歌词里有没有这段文字（歌词第一行常是“歌名 - 歌手”） */
+    static boolean lyricsContain(String s) {
+        java.util.List<String> lines = songLines;
+        if (lines == null || s == null || s.isEmpty()) return false;
+        for (String x : lines) if (x != null && x.contains(s)) return true;
+        return false;
+    }
+
     /** 当前这首歌的语言和原文各句 */
     static volatile int songLang = DEFAULT;
     private static volatile java.util.List<String> songLines;
