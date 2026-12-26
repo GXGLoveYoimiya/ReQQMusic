@@ -158,14 +158,26 @@ final class ControlTiming {
         curSinger = (String) mSinger.invoke(song);
         Object u = p.args[6];
         String text = u == null ? null : (String) fText.get(u);
-        if (!TextUtils.isEmpty(text)) {
-            remember(key, u, text);
-            return;
-        }
         Object pick = null;
         Object c = ctrl;
         Object k = c != null && fKey.getLong(c) == key ? fLyric.get(c) : null;
         List<?> list = k == null ? null : (List<?>) fSentences.get(k);
+        if (!TextUtils.isEmpty(text)) {
+            // QQ音乐 自己写的句子也要核对：切歌那一下它会把上一首的句子、或按旧下标挑的句子和新歌名一起写进来
+            String bad = null;
+            if (list == null) bad = "这首歌的歌词还没加载";
+            else if (!list.contains(u)) bad = "不是这首歌的歌词";
+            else if (timed(list) && start(u) > now + 1000) bad = "还没唱到";
+            if (bad == null) {
+                remember(key, u, text);
+                return;
+            }
+            Log.i(Hook.TAG, "控件歌词：QQ音乐 要显示“" + text + "”，但" + bad + "（进度 " + now + "ms），改掉");
+            if (!timed(list)) { // 没有能用的歌词：显示歌名
+                p.args[6] = null;
+                return;
+            }
+        }
         if (timed(list)) {
             int at = indexAt(list, now, true);
             if (at < 0) at = firstText(list); // 前奏：先显示第一句
