@@ -1443,9 +1443,13 @@ final class ControlRuby {
     /** 系统界面里：画注音（“为播放控件中的歌词注音”）；放不下的歌词缩小字号（“拆分播放控件中的长句”） */
     private static volatile boolean rubyUi, fitUi, animUi;
 
+    /** 播放控件字体（只换 QQ音乐 的卡片） */
+    static volatile boolean fontUi;
+
     static void initSystemUi(ClassLoader cl, boolean ruby, boolean fit, boolean anim) {
         rubyUi = ruby;
         fitUi = fit;
+        fontUi = Fonts.ctrlUsable();
         animUi = anim;
         int n = 0;
         // 通知栏、锁屏的播放卡片；焦点通知（灵动岛）的播放卡片。都在 setInfoText 里按媒体信息设置歌名
@@ -1514,6 +1518,12 @@ final class ControlRuby {
                         // 只处理 QQ音乐 的卡片：别的 App 就算带了同样的标记，也按没有处理（不注音、不缩字号、不做动画）
                         boolean qq = fromQQ(p.thisObject);
                         if (!qq) mm = null;
+                        // 字体先换好：后面缩字号、注音、动画都按换过的字体量
+                        boolean ja = mm != null && mm.containsKey(KEY);
+                        if (fontUi) {
+                            Fonts.applyCtrl(tv, qq, ja);
+                            try { Fonts.applyCtrl((TextView) XposedHelpers.getObjectField(holder, "artistText"), qq, ja); } catch (Throwable ignored) { }
+                        }
                         // QQ音乐 正在把歌词显示在歌名一栏（下面一行是“歌名 · 歌手”）
                         boolean lyric = mm != null && mm.containsKey(KEY_SONG_LEN);
                         if (fitUi) fit(tv, mm != null && mm.containsKey(KEY_FIT)

@@ -113,6 +113,9 @@ import top.yukonga.miuix.kmp.icon.extended.Pin
 import top.yukonga.miuix.kmp.icon.extended.Rename
 import top.yukonga.miuix.kmp.icon.extended.HorizontalSplit
 import top.yukonga.miuix.kmp.icon.extended.Play
+import top.yukonga.miuix.kmp.icon.extended.Music
+import top.yukonga.miuix.kmp.icon.extended.Album
+import top.yukonga.miuix.kmp.icon.extended.Image
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.ColorPicker
@@ -175,6 +178,16 @@ class SettingsActivity : LocalizedActivity() {
         const val KEY_CHORUS_COLOR = "chorus_color"
         /** 自定义副歌标记的默认颜色：半透明灰（AARRGGBB），设置页和 Hook 共用 */
         const val DEFAULT_CHORUS_COLOR = 0x75757575
+        /** 字体：界面字体、歌词字体（按语言）、播放控件字体。字体写法见 Fonts */
+        const val KEY_FONT_UI = "font_ui"
+        const val KEY_FONT_UI_SPEC = "font_ui_spec"
+        const val KEY_FONT_LYRIC = "font_lyric"
+        /** 歌词各语言的字体：默认、日文、简体中文、繁体中文、英文和拉丁字母、韩文（顺序同 Fonts 的常量） */
+        @JvmField
+        val KEY_FONT_LYRIC_LANG = arrayOf("font_lyric_default", "font_lyric_ja", "font_lyric_zh_hans", "font_lyric_zh_hant", "font_lyric_latin", "font_lyric_ko")
+        const val KEY_FONT_CTRL = "font_ctrl"
+        /** 播放控件字体；空 = 跟随歌词字体 */
+        const val KEY_FONT_CTRL_SPEC = "font_ctrl_spec"
         const val KEY_FLOATING_NAV = "floating_nav"
         const val KEY_NAV_BLUR = "nav_blur"
         const val QQMUSIC = "com.tencent.qqmusic"
@@ -235,6 +248,9 @@ private val FEATURES = listOf(
     SettingsActivity.KEY_LYRIC_TITLE_RUBY to false,
     SettingsActivity.KEY_LYRIC_TITLE_SPLIT to false,
     SettingsActivity.KEY_LYRIC_TITLE_ANIM to false,
+    SettingsActivity.KEY_FONT_UI to false,
+    SettingsActivity.KEY_FONT_LYRIC to false,
+    SettingsActivity.KEY_FONT_CTRL to false,
 )
 
 private fun countEnabled(prefs: SharedPreferences): Int {
@@ -588,6 +604,10 @@ private fun FeaturesPage(title: String, prefs: SharedPreferences, enabledCount: 
             Group { ChorusPrefs(prefs, onChange) }
         }
         item {
+            SmallTitle(stringResource(R.string.settings_section_fonts))
+            Group { FontPrefs(prefs, onChange) }
+        }
+        item {
             SmallTitle(stringResource(R.string.settings_section_files))
             Group {
                 PrefSwitch(prefs, SettingsActivity.KEY_TAG_FIX, false, MiuixIcons.Regular.Rename,
@@ -788,7 +808,7 @@ private fun Group(top: Dp = 0.dp, content: @Composable () -> Unit) {
 
 /** 行首图标（SukiSU 设置页那种黑色实心图标）。 */
 @Composable
-private fun RowIcon(v: ImageVector) {
+internal fun RowIcon(v: ImageVector) {
     Icon(
         v,
         contentDescription = null,
@@ -1266,7 +1286,7 @@ private fun AiPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
 
 /** MIUI 对话框底部的两个按钮：左边取消，右边主色确认。 */
 @Composable
-private fun DialogButtons(cancel: String, confirm: String, onCancel: () -> Unit, onConfirm: () -> Unit) {
+internal fun DialogButtons(cancel: String, confirm: String, onCancel: () -> Unit, onConfirm: () -> Unit) {
     Row(horizontalArrangement = Arrangement.SpaceBetween) {
         TextButton(text = cancel, onClick = onCancel, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(20.dp))

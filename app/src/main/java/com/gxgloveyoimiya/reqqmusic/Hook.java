@@ -87,7 +87,10 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             boolean ruby = pref(SettingsActivity.KEY_LYRIC_TITLE_RUBY), fit = pref(SettingsActivity.KEY_LYRIC_TITLE_SPLIT),
                     anim = pref(SettingsActivity.KEY_LYRIC_TITLE_ANIM);
             if (anim) ControlRuby.animLevel = prefInt(SettingsActivity.KEY_LYRIC_TITLE_ANIM_LEVEL, SettingsActivity.DEFAULT_ANIM_LEVEL);
-            if (pref(SettingsActivity.KEY_LYRIC_TITLE) && (ruby || fit || anim)) try { ControlRuby.initSystemUi(lp.classLoader, ruby, fit, anim); } catch (Throwable t) { Log.w(TAG, "控件注音: " + t); }
+            try { Fonts.readPrefs(new de.robv.android.xposed.XSharedPreferences(BuildConfig.APPLICATION_ID, SettingsActivity.PREFS)); } catch (Throwable t) { Log.w(TAG, "读取字体设置失败: " + t); }
+            boolean font = Fonts.ctrlUsable();
+            if (font && !(pref(SettingsActivity.KEY_LYRIC_TITLE) && (ruby || fit || anim))) { ruby = false; fit = false; anim = false; }
+            if (font || (pref(SettingsActivity.KEY_LYRIC_TITLE) && (ruby || fit || anim))) try { ControlRuby.initSystemUi(lp.classLoader, ruby, fit, anim); } catch (Throwable t) { Log.w(TAG, "控件注音: " + t); }
             return;
         }
         // 播放进程：只做“在播放控件中显示歌词”（媒体会话由播放进程更新），其它功能都只在主进程
@@ -129,6 +132,11 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             chorus = sp.getBoolean(SettingsActivity.KEY_CHORUS_MARK, false);
             chorusCustom = sp.getBoolean(SettingsActivity.KEY_CHORUS_CUSTOM, false);
             chorusColor = sp.getInt(SettingsActivity.KEY_CHORUS_COLOR, chorusColor);
+            Fonts.readPrefs(sp);
+            if (sp.getBoolean(SettingsActivity.KEY_FONT_UI, false)) {
+                String ui = sp.getString(SettingsActivity.KEY_FONT_UI_SPEC, "");
+                if (ui != null && !ui.isEmpty()) try { Fonts.installUi(ui); } catch (Throwable t) { Log.w(TAG, "界面字体: " + t); }
+            }
         } catch (Throwable e) {
             Log.w(TAG, "读取设置失败: " + e);
         }
@@ -149,6 +157,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         } catch (Throwable e) {
             Log.w(TAG, "挂钩应用启动失败: " + e);
         }
+        if (Fonts.lyricOn) try { Fonts.installLyric(cl); } catch (Throwable t) { Log.w(TAG, "歌词字体: " + t); }
         if (!furigana) { Log.i(TAG, "振假名已关闭"); return; }
         if (!skip("load")) hookLoad(cl);
         if (!skip("wrap")) WordWrap.init(cl);
@@ -429,7 +438,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     currentSentences = cachedTexts;
                     pushRecent(cachedTexts);
                     songPending = false;
-                    lineCache.clear();
+                    lineCache.clear(); Fonts.clearLangCache();
                     refreshLyrics();
                     Log.i(TAG, "命中共享注音缓存：" + cachedTexts.size() + " 句，首句：" + cachedTexts.get(0));
                     return;
@@ -440,7 +449,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 songPending = true;
                 main.postDelayed(() -> worker.execute(() -> {
                     long t = System.currentTimeMillis();
-                    try { annotateSong(lines, romaLines); } finally { songPending = false; lineCache.clear(); refreshLyrics(); }
+                    try { annotateSong(lines, romaLines); } finally { songPending = false; lineCache.clear(); Fonts.clearLangCache(); refreshLyrics(); }
                     Log.i(TAG, "耗时 " + (System.currentTimeMillis() - t) + "ms");
                     scheduleRelease();
                 }), SONG_START_DELAY_MS);
@@ -576,7 +585,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             currentSentences = texts;
             pushRecent(texts);
             if (controlRuby && jp) ControlRuby.save(recentSongs, sentenceCache);
-            lineCache.clear();
+            lineCache.clear(); Fonts.clearLangCache();
             final List<String> words = new ArrayList<>(Furigana.pendingWords.get());
             Furigana.pendingWords.get().clear();
             if (!who.isEmpty() || !words.isEmpty()) {
@@ -603,7 +612,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                         if (has) sentenceCache.put(e.getKey(), Furigana.annotate(e.getKey(), e.getValue().isEmpty() ? null : e.getValue(), true));
                     }
                     Furigana.pendingWords.get().clear();
-                    lineCache.clear();
+                    lineCache.clear(); Fonts.clearLangCache();
                     if (controlRuby) ControlRuby.save(recentSongs, sentenceCache);
                     refreshLyrics();
                     scheduleRelease();
@@ -737,7 +746,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             scheduleRelease();
         } else raw = RubyFix.apply(line, raw);
         sentenceCache.put(line, raw);
-        lineCache.clear();
+        lineCache.clear(); Fonts.clearLangCache();
         if (controlRuby) ControlRuby.save(recentSongs, sentenceCache);
         refreshLyrics();
     }
@@ -745,6 +754,28 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
     /** 整句的注音（折行用：看折行点有没有落在词中间）；还没算好返回 null */
     static List<Furigana.Ruby> wholeRubies(String sentence) {
         return sentence == null ? null : sentenceCache.get(sentence);
+    }
+
+    private static final Map<List<String>, Boolean> kanaSongs = Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    /** 这段文字是不是日文歌词里的（整句或折行后的一部分）：给只有汉字的行判断用日文字体还是中文字体 */
+    static boolean japaneseLine(String s) {
+        if (s == null || s.isEmpty()) return false;
+        List<Furigana.Ruby> r = sentenceCache.get(s);
+        if (r != null && !r.isEmpty()) return true;
+        for (List<String> song : recentSongs) {
+            boolean has = false;
+            for (String x : song) if (x != null && (x.equals(s) || (s.length() >= 2 && x.contains(s)))) { has = true; break; }
+            if (!has) continue;
+            Boolean kana = kanaSongs.get(song);
+            if (kana == null) {
+                int n = 0;
+                for (String x : song) if (Fonts.detect(x, false) == Fonts.JA) n++;
+                kanaSongs.put(song, kana = n * 5 >= song.size()); // 五分之一以上的句子有假名：日文歌
+            }
+            if (kana) return true;
+        }
+        return false;
     }
 
     /** 在整首注音的结果里找这一行（整句，或折行后的一部分）；找不到返回 null。 */
@@ -995,7 +1026,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         // 注音静止时的顶边（窗口坐标，再留 2px）和渐隐带宽度，给下一帧的窗口用
         float room = 0f, band = 0f;
         for (Deferred d : list) {
-            room = Math.max(room, d.shift + d.paint.getTextSize() * 0.95f - base + 2f);
+            room = Math.max(room, d.shift + Math.max(d.paint.getTextSize() * 0.95f, -d.paint.ascent()) - base + 2f);
             band = Math.max(band, d.paint.getTextSize() / RUBY_SCALE * 0.3f);
         }
         feedRoom.put(v, room);
