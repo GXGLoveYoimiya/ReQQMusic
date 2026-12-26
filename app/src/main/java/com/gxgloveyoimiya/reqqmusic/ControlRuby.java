@@ -1667,9 +1667,9 @@ final class ControlRuby {
         else if (tv.getAlpha() < 1f) return; // 系统界面自己在调透明度（展开、收起），不插手
         final android.view.ViewGroup card = (android.view.ViewGroup) tv.getParent();
         final int h = tv.getHeight();
-        // 曲线照 QQ音乐 封面页的多行歌词 (0.15, 0.44, 0.37, 0.95)，离开的一句变小、进来的一句由略小长到正常。
-        // 它那里同时显示好几行，这里只有一行，所以时长缩短到 480ms，两句的淡入淡出错开
-        final float d = h;              // 滚动距离：整整一行
+        // 参考 QQ音乐 封面页的多行歌词：两句一起上滚，离开的一句稍微变小、进来的一句由稍小长到正常。
+        // 它那里同时显示好几行，这里只有一行，所以距离、缩放、起步都收敛一些，两句的淡入淡出错开
+        final float d = h * 0.6f;       // 滚动距离：大半行，不走满一整行，免得显得蹦
         final float feather = h * 0.5f; // 渐隐带的宽度
         final OldLine ghost = new OldLine(tv, old, oldSize == null ? tv.getTextSize() : oldSize, feather);
         final NewLine fresh = new NewLine(tv, feather);
@@ -1679,8 +1679,8 @@ final class ControlRuby {
         // 句子换得很快（拆开的短句、快歌）时缩短动画，免得一句还没滚到位下一句就来了（QQ音乐 遇到短句也不做完整动画）
         long now = android.os.SystemClock.uptimeMillis();
         Long prev = lastChange.put(tv, now);
-        va.setDuration(prev != null && now - prev < 1200 ? 280 : 480);
-        va.setInterpolator(new android.view.animation.PathInterpolator(0.15f, 0.44f, 0.37f, 0.95f));
+        va.setDuration(prev != null && now - prev < 1200 ? 260 : 420);
+        va.setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f)); // 平缓起步、平缓停下
         va.addUpdateListener(a -> {
             try {
                 float f = (float) a.getAnimatedValue();
@@ -1744,7 +1744,7 @@ final class ControlRuby {
     private static final Map<TextView, Long> lastChange = new java.util.WeakHashMap<>();
 
     /** 不在当前位置的一句缩小的比例 */
-    private static final float SCALE_GAP = 0.06f;
+    private static final float SCALE_GAP = 0.02f;
 
     /** 按控件的对齐方式取缩放中心：靠左的歌词以左端为中心缩放，不会左右晃 */
     private static float pivotX(TextView tv) {
