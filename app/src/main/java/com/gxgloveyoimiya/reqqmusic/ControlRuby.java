@@ -1646,7 +1646,7 @@ final class ControlRuby {
     /** 歌名控件 → 上一句显示时的字号（动画里按原样画出上一句） */
     private static final Map<TextView, Float> lastSize = new java.util.WeakHashMap<>();
 
-    /** 同一首歌里换句时上滚：上一句往上滑出并提前淡掉，这一句从下面滑上来（下边裁在歌名这一行内） */
+    /** 同一首歌里换句时上滚：上一句往上滑出并提前淡掉，这一句从下面边淡入边滑上来，两头都不裁剪 */
     private static void animate(TextView tv, boolean lyric, String song) {
         if (tv == null) return;
         String s = String.valueOf(tv.getText());
@@ -1664,19 +1664,15 @@ final class ControlRuby {
         ghost.setBounds(0, 0, card.getWidth(), card.getHeight());
         card.getOverlay().add(ghost);
         final float d = tv.getTextSize() * 0.9f; // 滚动距离：大约一行字高
-        final int w = tv.getWidth(), h = tv.getHeight();
-        final android.graphics.Rect clip = new android.graphics.Rect();
         android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f);
-        va.setDuration(320);
+        va.setDuration(360);
         va.setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f));
         va.addUpdateListener(a -> {
             float f = (float) a.getAnimatedValue();
             float ty = d * (1f - f);
             tv.setTranslationY(ty);
-            tv.setAlpha(Math.min(1f, f * 1.4f));
-            // 只裁下边：滑上来的这一句不会盖到下面一行；上边不裁
-            clip.set(0, Math.round(-ty - h), w, Math.round(h - ty));
-            tv.setClipBounds(clip);
+            // 不裁剪：在下面时几乎透明，越往上越清楚，和下面一行重叠的那一小段看不出来，也没有硬边
+            tv.setAlpha(Math.max(0f, Math.min(1f, (f - 0.2f) / 0.6f)));
             ghost.dy = -d * f;
             ghost.fade = Math.max(0f, 1f - f * 2f);
             ghost.invalidateSelf();
@@ -1687,7 +1683,6 @@ final class ControlRuby {
             @Override
             public void onAnimationEnd(android.animation.Animator a) {
                 tv.setTag(ANIM_TAG, null);
-                tv.setClipBounds(null);
                 tv.setTranslationY(0f);
                 tv.setAlpha(1f);
                 card.getOverlay().remove(ghost);
