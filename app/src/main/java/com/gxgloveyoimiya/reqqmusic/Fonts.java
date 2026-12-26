@@ -177,6 +177,62 @@ final class Fonts {
         return loadChain(new String[]{lang > 0 && lang < LANGS ? lyric[lang] : null, lyric[DEFAULT]}, weight, italic);
     }
 
+    /**
+     * 整首歌用的歌词字体组：这首歌语言的字体 → 默认 → 其余各语言的字体（翻译、夹杂的外文缺字时依次补）。
+     * 整首歌量字、画字都用这同一组，QQ音乐 排版时量的和画的完全一致。
+     */
+    static Typeface songTypeface(int weight, boolean italic) {
+        return chainFor(songLang, weight, italic);
+    }
+
+    private static Typeface chainFor(int l, int weight, boolean italic) {
+        return loadChain(new String[]{l > 0 && l < LANGS ? lyric[l] : null, lyric[DEFAULT],
+                lyric[HANS], lyric[HANT], lyric[JA], lyric[KO], lyric[LATIN]}, weight, italic);
+    }
+
+    /** 当前这首歌的语言和原文各句 */
+    static volatile int songLang = DEFAULT;
+    private static volatile java.util.List<String> songLines;
+
+    /**
+     * 这段文字用哪种语言的字体组：原文（整句或其中一段）一律用整首歌的语言，保证量和画一致；
+     * 不在原文里、语言又和歌不同的（翻译）按它自己的语言，例如日文歌的中文翻译用中文字体。
+     */
+    private static int langOf(String s) {
+        int l = songLang;
+        int d = detect(s, false);
+        if (d == DEFAULT || d == l || (d == HANS || d == HANT) && (l == HANS || l == HANT)) return l;
+        java.util.List<String> lines = songLines;
+        if (lines != null) for (String x : lines) if (x != null && x.contains(s)) return l;
+        return d;
+    }
+
+    /** 换了歌：按整首歌词判断语言（有一成以上的句子带假名＝日文；带韩文＝韩文；只有汉字按简繁；否则拉丁） */
+    static void onSong(java.util.List<String> lines) {
+        if (lines == null || lines.isEmpty()) return;
+        int ja = 0, ko = 0, han = 0, hant = 0, latin = 0, n = 0;
+        StringBuilder hanText = new StringBuilder();
+        for (String x : lines) {
+            if (x == null || x.trim().isEmpty()) continue;
+            n++;
+            int d = detect(x, false);
+            if (d == JA) ja++;
+            else if (d == KO) ko++;
+            else if (d == HANS || d == HANT) { han++; if (d == HANT) hant++; }
+            else if (d == LATIN) latin++;
+        }
+        int l;
+        if (n == 0) l = DEFAULT;
+        else if (ja * 10 >= n) l = JA;
+        else if (ko * 10 >= n) l = KO;
+        else if (han > 0 && han >= latin) l = hant * 3 >= han ? HANT : HANS;
+        else if (latin > 0) l = LATIN;
+        else l = DEFAULT;
+        if (l != songLang) Log.i(Hook.TAG, "歌词字体：这首歌按语言 " + l + " 选字体");
+        songLang = l;
+        songLines = lines;
+    }
+
     // ---------------------------------------------------------------- 语言
 
     private static Object hantToHans;
@@ -325,10 +381,14 @@ final class Fonts {
     }
 
     private static final ThreadLocal<Integer> drawing = new ThreadLocal<>();
+    private static final ThreadLocal<int[]> metricsDepth = ThreadLocal.withInitial(() -> new int[1]);
+    private static final ThreadLocal<Boolean> restoring = new ThreadLocal<>();
+    private static final ThreadLocal<Typeface> metricsTf = new ThreadLocal<>();
 
     /** 对象里类型是 Paint 的字段都记成歌词画笔 */
     private static void scanPaints(Object o) {
         if (o == null) return;
+        if (o instanceof Paint) register((Paint) o); // 歌词引擎的画笔类本身就是 Paint（翻译行用的也是它）
         for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass())
             for (Field f : c.getDeclaredFields()) {
                 if (!Paint.class.isAssignableFrom(f.getType()) || java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
@@ -348,17 +408,14 @@ final class Fonts {
             if (drawing.get() == null) return;
             register(p);
         }
-        String s = textOf(text, args);
-        if (s == null || s.isEmpty()) return;
-        Integer lang = langCache.get(s);
-        if (lang == null) {
-            lang = detect(s, Hook.japaneseLine(s));
-            langCache.put(s, lang);
-        }
         Typeface base = qqTypeface.get(p);
         int w = base == null ? 400 : base.getWeight();
         boolean it = base != null && base.isItalic();
-        Typeface t = lyricTypeface(lang, w, it);
+        String str = textOf(text, args);
+        if (str == null || str.isEmpty()) return;
+        Integer lang = langCache.get(str);
+        if (lang == null) langCache.put(str, lang = langOf(str));
+        Typeface t = chainFor(lang, w, it);
         if (t == null) t = base;
         else if (t != base) origOf.put(t, base);
         if (p.getTypeface() == t) return;
@@ -452,7 +509,8 @@ final class Fonts {
             if (c == null) continue;
             for (Method m : c.getDeclaredMethods()) {
                 String name = m.getName();
-                if (name.equals("onDraw") || name.equals("draw") || name.equals("dispatchDraw") || name.equals("getGradientBitmap"))
+                if (name.equals("onDraw") || name.equals("draw") || name.equals("dispatchDraw") || name.equals("getGradientBitmap")
+                        || name.equals("onMeasure"))
                     try { XposedBridge.hookMethod(m, ctx); } catch (Throwable ignored) { }
             }
         }
@@ -474,6 +532,56 @@ final class Fonts {
             });
         } catch (Throwable e) {
             Log.w(Hook.TAG, "歌词字体：挂钩 setTypeface 失败: " + e);
+        }
+        // 行距、注音位置都按 QQ音乐 原来字体的上下高度算：换了字体也不改行距
+        XC_MethodHook metrics = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam p) {
+                int[] d = metricsDepth.get();
+                if (++d[0] != 1 || restoring.get() != null) return;
+                try {
+                    Paint me = (Paint) p.thisObject;
+                    if (!lyricPaints.contains(me)) return;
+                    Typeface cur = me.getTypeface();
+                    if (cur == null || !origOf.containsKey(cur)) return;
+                    // 歌词引擎的画笔在 setTypeface 里会顺手重算行高：这里临时换回原字体，量完（最外层返回时）再换回来
+                    Boolean wasOwn = own.get();
+                    own.set(Boolean.TRUE);
+                    try {
+                        me.setTypeface(origOf.get(cur));
+                    } finally {
+                        if (wasOwn == null) own.remove();
+                    }
+                    metricsTf.set(cur);
+                } catch (Throwable ignored) {
+                }
+            }
+
+            @Override
+            protected void afterHookedMethod(MethodHookParam p) {
+                int[] d = metricsDepth.get();
+                if (--d[0] > 0) return;
+                d[0] = 0;
+                Typeface cur = metricsTf.get();
+                if (cur == null) return;
+                metricsTf.remove();
+                Boolean wasOwn = own.get();
+                own.set(Boolean.TRUE);
+                restoring.set(Boolean.TRUE);
+                try {
+                    ((Paint) p.thisObject).setTypeface(cur);
+                } catch (Throwable ignored) {
+                } finally {
+                    restoring.remove();
+                    if (wasOwn == null) own.remove();
+                }
+            }
+        };
+        for (Method m : Paint.class.getDeclaredMethods()) {
+            String name = m.getName();
+            if ((name.equals("getFontMetrics") || name.equals("getFontMetricsInt") || name.equals("ascent") || name.equals("descent")
+                    || name.equals("getFontSpacing")) && !java.lang.reflect.Modifier.isStatic(m.getModifiers()))
+                try { XposedBridge.hookMethod(m, metrics); } catch (Throwable ignored) { }
         }
         XC_MethodHook onPaint = new XC_MethodHook() {
             @Override

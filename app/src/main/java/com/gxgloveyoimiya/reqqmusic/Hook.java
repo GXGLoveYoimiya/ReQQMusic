@@ -463,6 +463,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         synchronized (recentSongs) {
             recentSongs.add(0, texts);
             Fonts.clearLangCache();
+            Fonts.onSong(texts);
             while (recentSongs.size() > 3) recentSongs.remove(recentSongs.size() - 1);
         }
     }
