@@ -462,6 +462,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
     private static void pushRecent(List<String> texts) {
         synchronized (recentSongs) {
             recentSongs.add(0, texts);
+            Fonts.clearLangCache();
             while (recentSongs.size() > 3) recentSongs.remove(recentSongs.size() - 1);
         }
     }
@@ -763,19 +764,31 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         if (s == null || s.isEmpty()) return false;
         List<Furigana.Ruby> r = sentenceCache.get(s);
         if (r != null && !r.isEmpty()) return true;
+        boolean found = false;
         for (List<String> song : recentSongs) {
             boolean has = false;
             for (String x : song) if (x != null && (x.equals(s) || (s.length() >= 2 && x.contains(s)))) { has = true; break; }
             if (!has) continue;
-            Boolean kana = kanaSongs.get(song);
-            if (kana == null) {
-                int n = 0;
-                for (String x : song) if (Fonts.detect(x, false) == Fonts.JA) n++;
-                kanaSongs.put(song, kana = n * 5 >= song.size()); // 五分之一以上的句子有假名：日文歌
-            }
-            if (kana) return true;
+            found = true;
+            if (kanaSong(song)) return true;
+        }
+        // QQ音乐 画卡拉OK歌词时常把一句拆成一两个字一段（“見”“融”），在哪首歌里都能找到或都找不到：
+        // 这时看当前这首歌（最近加载的歌词）是不是日文歌
+        if (!found || s.length() <= 2) {
+            List<String> cur = recentSongs.isEmpty() ? null : recentSongs.get(0);
+            return cur != null && kanaSong(cur);
         }
         return false;
+    }
+
+    private static boolean kanaSong(List<String> song) {
+        Boolean kana = kanaSongs.get(song);
+        if (kana == null) {
+            int n = 0;
+            for (String x : song) if (Fonts.detect(x, false) == Fonts.JA) n++;
+            kanaSongs.put(song, kana = n * 5 >= song.size()); // 五分之一以上的句子有假名：日文歌
+        }
+        return kana;
     }
 
     /** 在整首注音的结果里找这一行（整句，或折行后的一部分）；找不到返回 null。 */
