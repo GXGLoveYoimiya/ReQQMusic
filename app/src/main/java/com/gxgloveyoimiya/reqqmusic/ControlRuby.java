@@ -1643,33 +1643,85 @@ final class ControlRuby {
     /** 歌名控件 → 上一次显示的那句；换成新的一句时淡入并轻轻上移 */
     private static final Map<TextView, String> lastTitle = new java.util.WeakHashMap<>(), lastSong = new java.util.WeakHashMap<>();
 
+    /** 歌名控件 → 上一句显示时的字号（交叉淡化时按原样画出上一句） */
+    private static final Map<TextView, Float> lastSize = new java.util.WeakHashMap<>();
+
+    /** 同一首歌里换句时交叉淡化：上一句淡出、这一句淡入，位置不动 */
     private static void animate(TextView tv, boolean lyric, String song) {
         if (tv == null) return;
         String s = String.valueOf(tv.getText());
         String old = lastTitle.put(tv, s);
         String oldSong = lastSong.put(tv, song);
-        // 只在同一首歌里一句换下一句时动；切歌、暂停回到歌名时直接换，不弹
+        Float oldSize = lastSize.put(tv, tv.getTextSize());
+        // 只在同一首歌里一句换下一句时动；切歌、暂停回到歌名时直接换
         if (!lyric || song == null || !song.equals(oldSong) || old == null || old.equals(s) || !tv.isShown()) return;
-        float alpha = tv.getAlpha();
-        if (alpha < 1f && tv.getTag(ANIM_TAG) == null) return; // 系统界面自己在调透明度（展开、收起），不插手
-        tv.animate().cancel();
-        float dy = tv.getResources().getDisplayMetrics().density * 2f;
-        tv.setTag(ANIM_TAG, Boolean.TRUE);
-        tv.setAlpha(0.4f);
-        tv.setTranslationY(dy);
-        android.view.ViewParent parent = tv.getParent();
-        tv.animate().alpha(1f).translationY(0f).setDuration(200)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                .setUpdateListener(a -> {
-                    RubyLayer l = parent instanceof android.view.ViewGroup ? layers.get(parent) : null;
-                    if (l != null) l.invalidateSelf();
-                })
-                .withEndAction(() -> {
-                    tv.setTag(ANIM_TAG, null);
-                    tv.setAlpha(1f);
-                    tv.setTranslationY(0f);
-                })
-                .start();
+        if (!(tv.getParent() instanceof android.view.ViewGroup)) return;
+        Object running = tv.getTag(ANIM_TAG);
+        if (running instanceof android.animation.Animator) ((android.animation.Animator) running).end();
+        else if (tv.getAlpha() < 1f) return; // 系统界面自己在调透明度（展开、收起），不插手
+        android.view.ViewGroup card = (android.view.ViewGroup) tv.getParent();
+        OldLine ghost = new OldLine(tv, old, oldSize == null ? tv.getTextSize() : oldSize);
+        ghost.setBounds(0, 0, card.getWidth(), card.getHeight());
+        card.getOverlay().add(ghost);
+        android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(260);
+        va.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        va.addUpdateListener(a -> {
+            float f = (float) a.getAnimatedValue();
+            tv.setAlpha(f);
+            ghost.fade = 1f - f;
+            ghost.invalidateSelf();
+            RubyLayer l = layers.get(card);
+            if (l != null) l.invalidateSelf();
+        });
+        va.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator a) {
+                tv.setTag(ANIM_TAG, null);
+                tv.setAlpha(1f);
+                card.getOverlay().remove(ghost);
+            }
+        });
+        tv.setTag(ANIM_TAG, va);
+        tv.setAlpha(0f);
+        va.start();
+    }
+
+    /** 淡出中的上一句：按歌名控件的位置、颜色和上一句的字号画出来 */
+    static final class OldLine extends android.graphics.drawable.Drawable {
+        private final TextView tv;
+        private final android.text.TextPaint paint;
+        private final CharSequence text;
+        float fade = 1f;
+
+        OldLine(TextView tv, String text, float size) {
+            this.tv = tv;
+            paint = new android.text.TextPaint(tv.getPaint());
+            paint.setTextSize(size);
+            float avail = tv.getWidth() - tv.getCompoundPaddingLeft() - tv.getCompoundPaddingRight();
+            this.text = avail > 0 ? android.text.TextUtils.ellipsize(text, paint, avail, android.text.TextUtils.TruncateAt.END) : text;
+        }
+
+        @Override
+        public void draw(Canvas c) {
+            int color = tv.getCurrentTextColor();
+            paint.setColor(color);
+            paint.setAlpha(Math.round(Color.alpha(color) * fade));
+            Paint.FontMetrics fm = paint.getFontMetrics();
+            float inner = tv.getHeight() - tv.getExtendedPaddingTop() - tv.getExtendedPaddingBottom();
+            float y = tv.getTop() + tv.getTranslationY() + tv.getExtendedPaddingTop() + (inner - (fm.descent - fm.ascent)) / 2f - fm.ascent;
+            float w = paint.measureText(text, 0, text.length());
+            float avail = tv.getWidth() - tv.getCompoundPaddingLeft() - tv.getCompoundPaddingRight();
+            int hg = tv.getGravity() & android.view.Gravity.HORIZONTAL_GRAVITY_MASK;
+            float dx = hg == android.view.Gravity.CENTER_HORIZONTAL ? (avail - w) / 2f
+                    : (hg == android.view.Gravity.RIGHT || hg == android.view.Gravity.END) ? avail - w : 0f;
+            float x = tv.getLeft() + tv.getTranslationX() + tv.getCompoundPaddingLeft() + Math.max(0f, dx);
+            c.drawText(text, 0, text.length(), x, y, paint);
+        }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     /** 歌名控件上标记“透明度是我们的动画在改” */
