@@ -1675,23 +1675,27 @@ final class ControlRuby {
         va.setDuration(360);
         va.setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f));
         va.addUpdateListener(a -> {
-            float f = (float) a.getAnimatedValue();
-            float ty = d * (1f - f);
-            tv.setTranslationY(ty);
-            // 两句一起往上滚；超出歌名这一行的部分按位置渐隐（软边），不整体淡入
-            tv.setAlpha(Math.min(1f, 0.35f + f));
-            softBottom(tv, h - ty, feather);
-            ghost.dy = -d * f;
-            ghost.fade = Math.max(0f, 1f - f * 1.6f);
-            ghost.invalidateSelf();
-            RubyLayer l = layers.get(card);
-            if (l != null) l.invalidateSelf();
+            try {
+                float f = (float) a.getAnimatedValue();
+                float ty = d * (1f - f);
+                tv.setTranslationY(ty);
+                softBottom(tv, h - ty, feather);
+                // 两句一起往上滚；超出歌名这一行的部分按位置渐隐（软边）。软边不可用时退回整体淡入
+                tv.setAlpha(softOk ? Math.min(1f, 0.35f + f) : Math.max(0f, Math.min(1f, (f - 0.2f) / 0.6f)));
+                ghost.dy = -d * f;
+                ghost.fade = Math.max(0f, 1f - f * 1.6f);
+                ghost.invalidateSelf();
+                RubyLayer l = layers.get(card);
+                if (l != null) l.invalidateSelf();
+            } catch (Throwable t) {
+                a.cancel(); // 动画出任何错都停下，不能让系统界面崩溃
+            }
         });
         va.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(android.animation.Animator a) {
                 tv.setTag(ANIM_TAG, null);
-                softBottom(tv, -1, 0);
+                try { softBottom(tv, -1, 0); } catch (Throwable ignored) {}
                 tv.setTranslationY(0f);
                 tv.setAlpha(1f);
                 card.getOverlay().remove(ghost);
@@ -1707,13 +1711,23 @@ final class ControlRuby {
      * 让控件在本地坐标 edge 以下的部分渐隐（从 edge 开始变淡，往下 feather 处完全透明）。edge < 0 取消。
      * 用 RenderEffect（Android 12 起）；更早的系统不做软边。
      */
+    private static volatile boolean softOk = true;
+
     private static void softBottom(TextView tv, float edge, float feather) {
-        if (android.os.Build.VERSION.SDK_INT < 31) return;
-        if (edge < 0) { tv.setRenderEffect(null); return; }
-        android.graphics.Shader g = new android.graphics.LinearGradient(0, edge, 0, edge + feather,
-                0xFFFFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP);
-        tv.setRenderEffect(android.graphics.RenderEffect.createBlendModeEffect(null,
-                android.graphics.RenderEffect.createShaderEffect(g), android.graphics.BlendMode.DST_IN));
+        if (android.os.Build.VERSION.SDK_INT < 31 || (!softOk && edge >= 0)) return;
+        try {
+            if (edge < 0) { tv.setRenderEffect(null); return; }
+            android.graphics.Shader g = new android.graphics.LinearGradient(0, edge, 0, edge + feather,
+                    0xFFFFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP);
+            // 控件本身的画面（偏移 0 的效果即原样输入）× 渐变的透明度；有的系统不接受 null 作为“控件画面”
+            tv.setRenderEffect(android.graphics.RenderEffect.createBlendModeEffect(
+                    android.graphics.RenderEffect.createOffsetEffect(0f, 0f),
+                    android.graphics.RenderEffect.createShaderEffect(g), android.graphics.BlendMode.DST_IN));
+        } catch (Throwable t) {
+            softOk = false; // 出错就不再做软边，绝不能让系统界面崩溃
+            try { tv.setRenderEffect(null); } catch (Throwable ignored) {}
+            Log.w(Hook.TAG, "控件歌词：软边效果不可用 " + t);
+        }
     }
 
     /** 滑出中的上一句：按歌名控件原来的位置、颜色和上一句的字号画出来 */
