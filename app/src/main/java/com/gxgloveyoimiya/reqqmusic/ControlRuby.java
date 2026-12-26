@@ -1646,7 +1646,7 @@ final class ControlRuby {
     /** 歌名控件 → 上一句显示时的字号（交叉淡化时按原样画出上一句） */
     private static final Map<TextView, Float> lastSize = new java.util.WeakHashMap<>();
 
-    /** 同一首歌里换句时交叉淡化：上一句淡出、这一句淡入，位置不动 */
+    /** 同一首歌里换句时上滚：上一句往上滑出、这一句从下面滑上来，都只在歌名这一行的范围里显示 */
     private static void animate(TextView tv, boolean lyric, String song) {
         if (tv == null) return;
         String s = String.valueOf(tv.getText());
@@ -1663,13 +1663,22 @@ final class ControlRuby {
         OldLine ghost = new OldLine(tv, old, oldSize == null ? tv.getTextSize() : oldSize);
         ghost.setBounds(0, 0, card.getWidth(), card.getHeight());
         card.getOverlay().add(ghost);
+        final float d = tv.getTextSize() * 0.9f; // 滚动距离：大约一行字高
+        final int w = tv.getWidth(), h = tv.getHeight();
+        final android.graphics.Rect clip = new android.graphics.Rect();
         android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f);
-        va.setDuration(260);
-        va.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        va.setDuration(320);
+        va.setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f));
         va.addUpdateListener(a -> {
             float f = (float) a.getAnimatedValue();
-            tv.setAlpha(f);
-            ghost.fade = 1f - f;
+            float ty = d * (1f - f);
+            tv.setTranslationY(ty);
+            tv.setAlpha(Math.min(1f, f * 1.4f));
+            // 按控件原来的位置裁剪：滑上来的这一句不会盖到下面一行
+            clip.set(0, Math.round(-ty), w, Math.round(h - ty));
+            tv.setClipBounds(clip);
+            ghost.dy = -d * f;
+            ghost.fade = Math.max(0f, 1f - f * 1.4f);
             ghost.invalidateSelf();
             RubyLayer l = layers.get(card);
             if (l != null) l.invalidateSelf();
@@ -1678,12 +1687,15 @@ final class ControlRuby {
             @Override
             public void onAnimationEnd(android.animation.Animator a) {
                 tv.setTag(ANIM_TAG, null);
+                tv.setClipBounds(null);
+                tv.setTranslationY(0f);
                 tv.setAlpha(1f);
                 card.getOverlay().remove(ghost);
             }
         });
         tv.setTag(ANIM_TAG, va);
         tv.setAlpha(0f);
+        tv.setTranslationY(d);
         va.start();
     }
 
@@ -1692,7 +1704,7 @@ final class ControlRuby {
         private final TextView tv;
         private final android.text.TextPaint paint;
         private final CharSequence text;
-        float fade = 1f;
+        float fade = 1f, dy;
 
         OldLine(TextView tv, String text, float size) {
             this.tv = tv;
@@ -1715,8 +1727,11 @@ final class ControlRuby {
             int hg = tv.getGravity() & android.view.Gravity.HORIZONTAL_GRAVITY_MASK;
             float dx = hg == android.view.Gravity.CENTER_HORIZONTAL ? (avail - w) / 2f
                     : (hg == android.view.Gravity.RIGHT || hg == android.view.Gravity.END) ? avail - w : 0f;
-            float x = tv.getLeft() + tv.getTranslationX() + tv.getCompoundPaddingLeft() + Math.max(0f, dx);
-            c.drawText(text, 0, text.length(), x, y, paint);
+            float x = tv.getLeft() + tv.getCompoundPaddingLeft() + Math.max(0f, dx);
+            c.save();
+            c.clipRect(tv.getLeft(), tv.getTop(), tv.getRight(), tv.getBottom()); // 只在歌名这一行的范围里
+            c.drawText(text, 0, text.length(), x, y - tv.getTranslationY() + dy, paint);
+            c.restore();
         }
 
         @Override public void setAlpha(int alpha) {}
