@@ -1669,7 +1669,9 @@ final class ControlRuby {
         final int h = tv.getHeight();
         // 参考 QQ音乐 封面页的多行歌词：两句一起上滚，离开的一句稍微变小、进来的一句由稍小长到正常。
         // 它那里同时显示好几行，这里只有一行，所以距离、缩放、起步都收敛一些，两句的淡入淡出错开
-        final float d = h * 0.6f;       // 滚动距离：大半行，不走满一整行，免得显得蹦
+        final float k = Math.max(0, Math.min(10, animLevel)) / 10f; // 动画幅度 0–1
+        final float d = h * (0.3f + 0.7f * k); // 滚动距离：0.3 行到整整一行
+        final float gap = 0.06f * k;            // 不在当前位置的一句缩小的比例
         final float feather = h * 0.5f; // 渐隐带的宽度
         final OldLine ghost = new OldLine(tv, old, oldSize == null ? tv.getTextSize() : oldSize, feather);
         final NewLine fresh = new NewLine(tv, feather);
@@ -1679,8 +1681,9 @@ final class ControlRuby {
         // 句子换得很快（拆开的短句、快歌）时缩短动画，免得一句还没滚到位下一句就来了（QQ音乐 遇到短句也不做完整动画）
         long now = android.os.SystemClock.uptimeMillis();
         Long prev = lastChange.put(tv, now);
-        va.setDuration(prev != null && now - prev < 1200 ? 260 : 420);
-        va.setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f)); // 平缓起步、平缓停下
+        va.setDuration(prev != null && now - prev < 1200 ? 260 : Math.round(320 + 280 * k));
+        // 曲线：幅度小时平缓起步平缓停下 (0.4, 0, 0.2, 1)，幅度大时接近 QQ音乐 封面页歌词的 (0.15, 0.44, 0.37, 0.95)
+        va.setInterpolator(new android.view.animation.PathInterpolator(0.4f - 0.25f * k, 0.44f * k, 0.2f + 0.17f * k, 1f - 0.05f * k));
         va.addUpdateListener(a -> {
             try {
                 float f = (float) a.getAnimatedValue();
@@ -1688,10 +1691,10 @@ final class ControlRuby {
                 // 两句错开淡入淡出：上一句在前一小半就淡完，这一句后一半才清楚，
                 // 同一时间只有一句是清楚的（这里只有一行的位置，两句都半透明叠在一起就是重影）
                 ghost.fade = Math.max(0f, 1f - f / 0.4f);
-                ghost.scale = 1f - SCALE_GAP * f;
+                ghost.scale = 1f - gap * f;
                 fresh.dy = d * (1f - f);
                 fresh.fade = Math.max(0f, Math.min(1f, (f - 0.25f) / 0.5f));
-                fresh.scale = 1f - SCALE_GAP * (1f - f);
+                fresh.scale = 1f - gap * (1f - f);
                 rubyAnim.put(tv, new float[]{fresh.dy, fresh.fade});
                 ghost.invalidateSelf();
                 fresh.invalidateSelf();
@@ -1730,7 +1733,7 @@ final class ControlRuby {
             card.getOverlay().add(fresh);
             fresh.dy = d;
             fresh.fade = 0f;
-            fresh.scale = 1f - SCALE_GAP;
+            fresh.scale = 1f - gap;
             rubyAnim.put(tv, new float[]{d, 0f});
             tv.setTag(ANIM_TAG, va);
             tv.setAlpha(0f);
@@ -1743,8 +1746,8 @@ final class ControlRuby {
     /** 歌名控件 → 上次换句的时间 */
     private static final Map<TextView, Long> lastChange = new java.util.WeakHashMap<>();
 
-    /** 不在当前位置的一句缩小的比例 */
-    private static final float SCALE_GAP = 0.02f;
+    /** 换句动画的幅度 0–10（设置里的“动画幅度”，系统界面启动时读一次） */
+    static volatile int animLevel = 3;
 
     /** 按控件的对齐方式取缩放中心：靠左的歌词以左端为中心缩放，不会左右晃 */
     private static float pivotX(TextView tv) {

@@ -89,6 +89,8 @@
     <string name="pref_lyric_title_ruby_summary">在通知栏和锁屏播放控件中的歌词上方显示注音。需同时开启“在播放控件中显示歌词”，并在 LSPosed 中为模块勾选“系统界面”。更改后需重启手机才会生效</string>
     <string name="pref_lyric_title_split">拆分播放控件中的长句</string>
     <string name="pref_lyric_title_anim">播放控件换句时加过渡动画</string>
+    <string name="pref_lyric_title_anim_level">动画幅度</string>
+    <string name="pref_lyric_title_anim_level_summary">%1$d。数值越大，换句时滚动距离越长、缩放越明显。重启手机后生效</string>
     <string name="pref_lyric_title_anim_summary">播放控件中的歌词换到下一句时，上一句向上滑出，下一句从下方滑入。需在 LSPosed 中为模块勾选“系统界面”，并重启手机后生效。需同时开启“在播放控件中显示歌词”</string>
     <string name="pref_lyric_title_split_summary">把日文、英文和中文歌的长句拆成几段，依次显示在播放控件中，每段跟随原歌词的时间。中文按空格、标点或演唱停顿拆，拆不开的句子会缩小字号显示，这部分需在 LSPosed 中为模块勾选“系统界面”，并重启手机后生效。需同时开启“在播放控件中显示歌词”</string>
     <string name="pref_tag_fix">本地歌曲标签修正</string>

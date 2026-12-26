@@ -60,11 +60,13 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -132,6 +134,7 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -165,6 +168,9 @@ class SettingsActivity : LocalizedActivity() {
         const val KEY_LYRIC_TITLE_RUBY = "lyric_title_ruby"
         const val KEY_LYRIC_TITLE_SPLIT = "lyric_title_split"
         const val KEY_LYRIC_TITLE_ANIM = "lyric_title_anim"
+        /** 换句动画的幅度 0–10（滚动距离、缩放、时长一起变） */
+        const val KEY_LYRIC_TITLE_ANIM_LEVEL = "lyric_title_anim_level"
+        const val DEFAULT_ANIM_LEVEL = 3
         const val KEY_CHORUS_CUSTOM = "chorus_custom"
         const val KEY_CHORUS_COLOR = "chorus_color"
         /** 自定义副歌标记的默认颜色：半透明灰（AARRGGBB），设置页和 Hook 共用 */
@@ -573,8 +579,7 @@ private fun FeaturesPage(title: String, prefs: SharedPreferences, enabledCount: 
                         R.string.pref_lyric_title_ruby, R.string.pref_lyric_title_ruby_summary, onChange)
                     PrefSwitch(prefs, SettingsActivity.KEY_LYRIC_TITLE_SPLIT, false, MiuixIcons.Regular.HorizontalSplit,
                         R.string.pref_lyric_title_split, R.string.pref_lyric_title_split_summary, onChange)
-                    PrefSwitch(prefs, SettingsActivity.KEY_LYRIC_TITLE_ANIM, false, MiuixIcons.Regular.Layers,
-                        R.string.pref_lyric_title_anim, R.string.pref_lyric_title_anim_summary, onChange)
+                    AnimPrefs(prefs, onChange)
                 }
             }
         }
@@ -812,6 +817,40 @@ private fun PrefSwitch(
         checked = on,
         onCheckedChange = { v -> on = v; prefs.edit().putBoolean(key, v).commit(); onChange() },
     )
+}
+
+/** 换句动画：开关，开启后下面多一个“动画幅度”滑块（0–10，默认偏低）。 */
+@Composable
+private fun AnimPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
+    var on by remember { mutableStateOf(prefs.getBoolean(SettingsActivity.KEY_LYRIC_TITLE_ANIM, false)) }
+    var level by remember {
+        mutableFloatStateOf(prefs.getInt(SettingsActivity.KEY_LYRIC_TITLE_ANIM_LEVEL, SettingsActivity.DEFAULT_ANIM_LEVEL).toFloat())
+    }
+    SwitchPreference(
+        title = stringResource(R.string.pref_lyric_title_anim),
+        summary = stringResource(R.string.pref_lyric_title_anim_summary),
+        startAction = { RowIcon(MiuixIcons.Regular.Layers) },
+        checked = on,
+        onCheckedChange = { v ->
+            on = v
+            prefs.edit().putBoolean(SettingsActivity.KEY_LYRIC_TITLE_ANIM, v).commit()
+            onChange()
+        },
+    )
+    if (on) {
+        SliderPreference(
+            value = level,
+            onValueChange = { level = it },
+            title = stringResource(R.string.pref_lyric_title_anim_level),
+            summary = stringResource(R.string.pref_lyric_title_anim_level_summary, level.roundToInt()),
+            valueRange = 0f..10f,
+            steps = 9,
+            onValueChangeFinished = {
+                prefs.edit().putInt(SettingsActivity.KEY_LYRIC_TITLE_ANIM_LEVEL, level.roundToInt()).commit()
+                onChange()
+            },
+        )
+    }
 }
 
 /** 颜色代码：不透明时 6 位 RRGGBB，半透明时 8 位 AARRGGBB */

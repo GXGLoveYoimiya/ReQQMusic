@@ -86,6 +86,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             if (!lp.packageName.equals(lp.processName)) return;
             boolean ruby = pref(SettingsActivity.KEY_LYRIC_TITLE_RUBY), fit = pref(SettingsActivity.KEY_LYRIC_TITLE_SPLIT),
                     anim = pref(SettingsActivity.KEY_LYRIC_TITLE_ANIM);
+            if (anim) ControlRuby.animLevel = prefInt(SettingsActivity.KEY_LYRIC_TITLE_ANIM_LEVEL, SettingsActivity.DEFAULT_ANIM_LEVEL);
             if (pref(SettingsActivity.KEY_LYRIC_TITLE) && (ruby || fit || anim)) try { ControlRuby.initSystemUi(lp.classLoader, ruby, fit, anim); } catch (Throwable t) { Log.w(TAG, "控件注音: " + t); }
             return;
         }
@@ -404,6 +405,14 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         } catch (Throwable e) {
             Log.w(TAG, "读取设置失败: " + e);
             return false;
+        }
+    }
+
+    private static int prefInt(String key, int def) {
+        try {
+            return new de.robv.android.xposed.XSharedPreferences(BuildConfig.APPLICATION_ID, SettingsActivity.PREFS).getInt(key, def);
+        } catch (Throwable e) {
+            return def;
         }
     }
 
