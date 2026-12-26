@@ -1667,22 +1667,29 @@ final class ControlRuby {
         else if (tv.getAlpha() < 1f) return; // 系统界面自己在调透明度（展开、收起），不插手
         final android.view.ViewGroup card = (android.view.ViewGroup) tv.getParent();
         final int h = tv.getHeight();
-        final float d = tv.getTextSize() * 0.9f; // 滚动距离：大约一行字高
-        final float feather = h * 0.5f;           // 渐隐带的宽度
+        // 参数照 QQ音乐 封面页的多行歌词：换行 600ms、曲线 (0.15, 0.44, 0.37, 0.95)，
+        // 离开的一句变小变淡、进来的一句由略小略淡长到正常
+        final float d = h;              // 滚动距离：整整一行
+        final float feather = h * 0.5f; // 渐隐带的宽度
         final OldLine ghost = new OldLine(tv, old, oldSize == null ? tv.getTextSize() : oldSize, feather);
         final NewLine fresh = new NewLine(tv, feather);
         ghost.setBounds(0, 0, card.getWidth(), card.getHeight());
         fresh.setBounds(0, 0, card.getWidth(), card.getHeight());
         android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f);
-        va.setDuration(380);
-        va.setInterpolator(new android.view.animation.PathInterpolator(0.25f, 0.1f, 0.1f, 1f));
+        // 句子换得很快（拆开的短句、快歌）时缩短动画，免得一句还没滚到位下一句就来了（QQ音乐 遇到短句也不做完整动画）
+        long now = android.os.SystemClock.uptimeMillis();
+        Long prev = lastChange.put(tv, now);
+        va.setDuration(prev != null && now - prev < 1200 ? 280 : 600);
+        va.setInterpolator(new android.view.animation.PathInterpolator(0.15f, 0.44f, 0.37f, 0.95f));
         va.addUpdateListener(a -> {
             try {
                 float f = (float) a.getAnimatedValue();
                 ghost.dy = -d * f;
-                ghost.fade = Math.max(0f, 1f - f * 1.25f);
+                ghost.fade = 1f - f;
+                ghost.scale = 1f - SCALE_GAP * f;
                 fresh.dy = d * (1f - f);
-                fresh.fade = Math.min(1f, 0.25f + f);
+                fresh.fade = 0.3f + 0.7f * f;
+                fresh.scale = 1f - SCALE_GAP * (1f - f);
                 rubyAnim.put(tv, new float[]{fresh.dy, fresh.fade});
                 ghost.invalidateSelf();
                 fresh.invalidateSelf();
@@ -1720,14 +1727,29 @@ final class ControlRuby {
             card.getOverlay().add(ghost);
             card.getOverlay().add(fresh);
             fresh.dy = d;
-            fresh.fade = 0.25f;
-            rubyAnim.put(tv, new float[]{d, 0.25f});
+            fresh.fade = 0.3f;
+            fresh.scale = 1f - SCALE_GAP;
+            rubyAnim.put(tv, new float[]{d, 0.3f});
             tv.setTag(ANIM_TAG, va);
             tv.setAlpha(0f);
             va.start();
         } catch (Throwable t) {
             va.cancel();
         }
+    }
+
+    /** 歌名控件 → 上次换句的时间 */
+    private static final Map<TextView, Long> lastChange = new java.util.WeakHashMap<>();
+
+    /** 不在当前位置的一句缩小的比例 */
+    private static final float SCALE_GAP = 0.06f;
+
+    /** 按控件的对齐方式取缩放中心：靠左的歌词以左端为中心缩放，不会左右晃 */
+    private static float pivotX(TextView tv) {
+        int hg = tv.getGravity() & android.view.Gravity.HORIZONTAL_GRAVITY_MASK;
+        if (hg == android.view.Gravity.CENTER_HORIZONTAL) return (tv.getLeft() + tv.getRight()) / 2f;
+        if (hg == android.view.Gravity.RIGHT || hg == android.view.Gravity.END) return tv.getRight() - tv.getCompoundPaddingRight();
+        return tv.getLeft() + tv.getCompoundPaddingLeft();
     }
 
     /** 正在换句的歌名控件 → {注音的位移, 注音的透明度}（动画期间控件本身透明，注音按这个画） */
@@ -1751,7 +1773,7 @@ final class ControlRuby {
         private final TextView tv;
         private final float feather;
         private final Paint mask = dstIn();
-        float fade, dy;
+        float fade, dy, scale = 1f;
 
         NewLine(TextView tv, float feather) {
             this.tv = tv;
@@ -1764,6 +1786,7 @@ final class ControlRuby {
                 float top = tv.getTop(), bottom = tv.getBottom();
                 int sc = c.saveLayer(0, top, c.getWidth(), bottom + dy + 1, null);
                 c.save();
+                c.scale(scale, scale, pivotX(tv), (top + bottom) / 2f + dy);
                 c.translate(tv.getLeft(), top + dy);
                 tv.draw(c); // 控件自己的内容（不含它的透明度），样式和平时完全一样
                 c.restore();
@@ -1786,7 +1809,7 @@ final class ControlRuby {
         private final CharSequence text;
         private final float feather;
         private final Paint mask = dstIn();
-        float fade = 1f, dy;
+        float fade = 1f, dy, scale = 1f;
 
         OldLine(TextView tv, String text, float size, float feather) {
             this.tv = tv;
@@ -1813,7 +1836,10 @@ final class ControlRuby {
                 float x = tv.getLeft() + tv.getCompoundPaddingLeft() + Math.max(0f, dx);
                 float top = tv.getTop();
                 int sc = c.saveLayer(0, top + dy - 1, c.getWidth(), tv.getBottom(), null);
+                c.save();
+                c.scale(scale, scale, pivotX(tv), (top + tv.getBottom()) / 2f + dy);
                 c.drawText(text, 0, text.length(), x, y + dy, paint);
+                c.restore();
                 // 透明度：文字本身的透明度 × fade × 位置渐隐（这一行上边以下不透明，往上 feather 处全透明）
                 int a = Math.round(Color.alpha(color) * fade);
                 maskV(c, mask, top - feather, 0, top, a, top + dy - 1, tv.getBottom());
