@@ -1649,6 +1649,9 @@ final class ControlRuby {
     /**
      * 同一首歌里换句时上滚（参考 QQ音乐 封面页的小歌词）：上一句和这一句一起往上滚，
      * 上一句越过这一行的上边、这一句还在下边以外的部分都按位置渐隐，没有硬边。
+     *
+     * 两句都画在卡片的浮层上（这一句是把歌名控件本身画一遍，样式、注音留白都一致），动画期间歌名控件本身透明。
+     * 只用 saveLayer + DST_IN 渐变这种所有系统都支持的画法；任何一步出错都直接结束动画，绝不往外抛。
      */
     private static void animate(TextView tv, boolean lyric, String song) {
         if (tv == null) return;
@@ -1658,92 +1661,136 @@ final class ControlRuby {
         Float oldSize = lastSize.put(tv, tv.getTextSize());
         // 只在同一首歌里一句换下一句时动；切歌、暂停回到歌名时直接换
         if (!lyric || song == null || !song.equals(oldSong) || old == null || old.equals(s) || !tv.isShown()) return;
-        if (!(tv.getParent() instanceof android.view.ViewGroup)) return;
+        if (!(tv.getParent() instanceof android.view.ViewGroup) || tv.getHeight() <= 0) return;
         Object running = tv.getTag(ANIM_TAG);
         if (running instanceof android.animation.Animator) ((android.animation.Animator) running).end();
         else if (tv.getAlpha() < 1f) return; // 系统界面自己在调透明度（展开、收起），不插手
-        android.view.ViewGroup card = (android.view.ViewGroup) tv.getParent();
-        OldLine ghost = new OldLine(tv, old, oldSize == null ? tv.getTextSize() : oldSize);
-        ghost.setBounds(0, 0, card.getWidth(), card.getHeight());
-        card.getOverlay().add(ghost);
-        final float d = tv.getTextSize() * 0.9f; // 滚动距离：大约一行字高
+        final android.view.ViewGroup card = (android.view.ViewGroup) tv.getParent();
         final int h = tv.getHeight();
-        final float feather = h * 0.45f; // 渐隐带的宽度
-        ghost.top = tv.getTop();
-        ghost.feather = feather;
+        final float d = tv.getTextSize() * 0.9f; // 滚动距离：大约一行字高
+        final float feather = h * 0.5f;           // 渐隐带的宽度
+        final OldLine ghost = new OldLine(tv, old, oldSize == null ? tv.getTextSize() : oldSize, feather);
+        final NewLine fresh = new NewLine(tv, feather);
+        ghost.setBounds(0, 0, card.getWidth(), card.getHeight());
+        fresh.setBounds(0, 0, card.getWidth(), card.getHeight());
         android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f);
-        va.setDuration(360);
-        va.setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f));
+        va.setDuration(380);
+        va.setInterpolator(new android.view.animation.PathInterpolator(0.25f, 0.1f, 0.1f, 1f));
         va.addUpdateListener(a -> {
             try {
                 float f = (float) a.getAnimatedValue();
-                float ty = d * (1f - f);
-                tv.setTranslationY(ty);
-                softBottom(tv, h - ty, feather);
-                // 两句一起往上滚；超出歌名这一行的部分按位置渐隐（软边）。软边不可用时退回整体淡入
-                tv.setAlpha(softOk ? Math.min(1f, 0.35f + f) : Math.max(0f, Math.min(1f, (f - 0.2f) / 0.6f)));
                 ghost.dy = -d * f;
-                ghost.fade = Math.max(0f, 1f - f * 1.6f);
+                ghost.fade = Math.max(0f, 1f - f * 1.25f);
+                fresh.dy = d * (1f - f);
+                fresh.fade = Math.min(1f, 0.25f + f);
+                rubyAnim.put(tv, new float[]{fresh.dy, fresh.fade});
                 ghost.invalidateSelf();
+                fresh.invalidateSelf();
                 RubyLayer l = layers.get(card);
                 if (l != null) l.invalidateSelf();
             } catch (Throwable t) {
-                a.cancel(); // 动画出任何错都停下，不能让系统界面崩溃
+                a.cancel();
             }
         });
         va.addListener(new android.animation.AnimatorListenerAdapter() {
+            private boolean done;
+
             @Override
             public void onAnimationEnd(android.animation.Animator a) {
-                tv.setTag(ANIM_TAG, null);
-                try { softBottom(tv, -1, 0); } catch (Throwable ignored) {}
-                tv.setTranslationY(0f);
-                tv.setAlpha(1f);
-                card.getOverlay().remove(ghost);
+                if (done) return;
+                done = true;
+                try {
+                    tv.setTag(ANIM_TAG, null);
+                    rubyAnim.remove(tv);
+                    tv.setAlpha(1f);
+                    card.getOverlay().remove(ghost);
+                    card.getOverlay().remove(fresh);
+                    RubyLayer l = layers.get(card);
+                    if (l != null) l.invalidateSelf();
+                } catch (Throwable ignored) {
+                }
+            }
+
+            @Override
+            public void onAnimationCancel(android.animation.Animator a) {
+                onAnimationEnd(a);
             }
         });
-        tv.setTag(ANIM_TAG, va);
-        tv.setAlpha(0f);
-        tv.setTranslationY(d);
-        va.start();
-    }
-
-    /**
-     * 让控件在本地坐标 edge 以下的部分渐隐（从 edge 开始变淡，往下 feather 处完全透明）。edge < 0 取消。
-     * 用 RenderEffect（Android 12 起）；更早的系统不做软边。
-     */
-    private static volatile boolean softOk = true;
-
-    private static void softBottom(TextView tv, float edge, float feather) {
-        if (android.os.Build.VERSION.SDK_INT < 31 || (!softOk && edge >= 0)) return;
         try {
-            if (edge < 0) { tv.setRenderEffect(null); return; }
-            android.graphics.Shader g = new android.graphics.LinearGradient(0, edge, 0, edge + feather,
-                    0xFFFFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP);
-            // 控件本身的画面（偏移 0 的效果即原样输入）× 渐变的透明度；有的系统不接受 null 作为“控件画面”
-            tv.setRenderEffect(android.graphics.RenderEffect.createBlendModeEffect(
-                    android.graphics.RenderEffect.createOffsetEffect(0f, 0f),
-                    android.graphics.RenderEffect.createShaderEffect(g), android.graphics.BlendMode.DST_IN));
+            card.getOverlay().add(ghost);
+            card.getOverlay().add(fresh);
+            fresh.dy = d;
+            fresh.fade = 0.25f;
+            rubyAnim.put(tv, new float[]{d, 0.25f});
+            tv.setTag(ANIM_TAG, va);
+            tv.setAlpha(0f);
+            va.start();
         } catch (Throwable t) {
-            softOk = false; // 出错就不再做软边，绝不能让系统界面崩溃
-            try { tv.setRenderEffect(null); } catch (Throwable ignored) {}
-            Log.w(Hook.TAG, "控件歌词：软边效果不可用 " + t);
+            va.cancel();
         }
     }
 
-    /** 滑出中的上一句：按歌名控件原来的位置、颜色和上一句的字号画出来 */
+    /** 正在换句的歌名控件 → {注音的位移, 注音的透明度}（动画期间控件本身透明，注音按这个画） */
+    static final Map<TextView, float[]> rubyAnim = new java.util.WeakHashMap<>();
+
+    /** 用一条竖直渐变把 saveLayer 里画好的内容按位置渐隐 */
+    private static void maskV(Canvas c, Paint mask, float y0, int a0, float y1, int a1, float top, float bottom) {
+        mask.setShader(new android.graphics.LinearGradient(0, y0, 0, y1, a0 << 24 | 0xFFFFFF, a1 << 24 | 0xFFFFFF,
+                android.graphics.Shader.TileMode.CLAMP));
+        c.drawRect(0, top, c.getWidth(), bottom, mask);
+    }
+
+    private static Paint dstIn() {
+        Paint p = new Paint();
+        p.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN));
+        return p;
+    }
+
+    /** 滚上来的这一句：把歌名控件按原样画在下移 dy 的位置，超出这一行下边的部分渐隐 */
+    static final class NewLine extends android.graphics.drawable.Drawable {
+        private final TextView tv;
+        private final float feather;
+        private final Paint mask = dstIn();
+        float fade, dy;
+
+        NewLine(TextView tv, float feather) {
+            this.tv = tv;
+            this.feather = feather;
+        }
+
+        @Override
+        public void draw(Canvas c) {
+            try {
+                float top = tv.getTop(), bottom = tv.getBottom();
+                int sc = c.saveLayer(0, top, c.getWidth(), bottom + dy + 1, null);
+                c.save();
+                c.translate(tv.getLeft(), top + dy);
+                tv.draw(c); // 控件自己的内容（不含它的透明度），样式和平时完全一样
+                c.restore();
+                // 透明度：整体 fade × 位置渐隐（这一行下边以上不透明，往下 feather 处全透明）
+                maskV(c, mask, bottom, Math.round(255 * fade), bottom + feather, 0, top, bottom + dy + 1);
+                c.restoreToCount(sc);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /** 滚出去的上一句：按歌名控件原来的位置、颜色和上一句的字号画出来，越过这一行上边的部分渐隐 */
     static final class OldLine extends android.graphics.drawable.Drawable {
         private final TextView tv;
         private final android.text.TextPaint paint;
         private final CharSequence text;
-        float fade = 1f, dy, top, feather;
+        private final float feather;
+        private final Paint mask = dstIn();
+        float fade = 1f, dy;
 
-        private final Paint mask = new Paint();
-        {
-            mask.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN));
-        }
-
-        OldLine(TextView tv, String text, float size) {
+        OldLine(TextView tv, String text, float size, float feather) {
             this.tv = tv;
+            this.feather = feather;
             paint = new android.text.TextPaint(tv.getPaint());
             paint.setTextSize(size);
             float avail = tv.getWidth() - tv.getCompoundPaddingLeft() - tv.getCompoundPaddingRight();
@@ -1752,28 +1799,26 @@ final class ControlRuby {
 
         @Override
         public void draw(Canvas c) {
-            int color = tv.getCurrentTextColor();
-            paint.setColor(color);
-            paint.setAlpha(Math.round(Color.alpha(color) * fade));
-            Paint.FontMetrics fm = paint.getFontMetrics();
-            float inner = tv.getHeight() - tv.getExtendedPaddingTop() - tv.getExtendedPaddingBottom();
-            float y = tv.getTop() + tv.getExtendedPaddingTop() + (inner - (fm.descent - fm.ascent)) / 2f - fm.ascent;
-            float w = paint.measureText(text, 0, text.length());
-            float avail = tv.getWidth() - tv.getCompoundPaddingLeft() - tv.getCompoundPaddingRight();
-            int hg = tv.getGravity() & android.view.Gravity.HORIZONTAL_GRAVITY_MASK;
-            float dx = hg == android.view.Gravity.CENTER_HORIZONTAL ? (avail - w) / 2f
-                    : (hg == android.view.Gravity.RIGHT || hg == android.view.Gravity.END) ? avail - w : 0f;
-            float x = tv.getLeft() + tv.getCompoundPaddingLeft() + Math.max(0f, dx);
-            // 越过这一行上边的部分按位置渐隐，不出现硬边
-            if (feather > 0) {
-                int sc = c.saveLayer(0, top - feather, c.getWidth(), tv.getBottom(), null);
+            try {
+                int color = tv.getCurrentTextColor();
+                paint.setColor(color);
+                Paint.FontMetrics fm = paint.getFontMetrics();
+                float inner = tv.getHeight() - tv.getExtendedPaddingTop() - tv.getExtendedPaddingBottom();
+                float y = tv.getTop() + tv.getExtendedPaddingTop() + (inner - (fm.descent - fm.ascent)) / 2f - fm.ascent;
+                float w = paint.measureText(text, 0, text.length());
+                float avail = tv.getWidth() - tv.getCompoundPaddingLeft() - tv.getCompoundPaddingRight();
+                int hg = tv.getGravity() & android.view.Gravity.HORIZONTAL_GRAVITY_MASK;
+                float dx = hg == android.view.Gravity.CENTER_HORIZONTAL ? (avail - w) / 2f
+                        : (hg == android.view.Gravity.RIGHT || hg == android.view.Gravity.END) ? avail - w : 0f;
+                float x = tv.getLeft() + tv.getCompoundPaddingLeft() + Math.max(0f, dx);
+                float top = tv.getTop();
+                int sc = c.saveLayer(0, top + dy - 1, c.getWidth(), tv.getBottom(), null);
                 c.drawText(text, 0, text.length(), x, y + dy, paint);
-                mask.setShader(new android.graphics.LinearGradient(0, top - feather, 0, top,
-                        0x00FFFFFF, 0xFFFFFFFF, android.graphics.Shader.TileMode.CLAMP));
-                c.drawRect(0, top - feather, c.getWidth(), tv.getBottom(), mask);
+                // 透明度：文字本身的透明度 × fade × 位置渐隐（这一行上边以下不透明，往上 feather 处全透明）
+                int a = Math.round(Color.alpha(color) * fade);
+                maskV(c, mask, top - feather, 0, top, a, top + dy - 1, tv.getBottom());
                 c.restoreToCount(sc);
-            } else {
-                c.drawText(text, 0, text.length(), x, y + dy, paint);
+            } catch (Throwable ignored) {
             }
         }
 
@@ -1906,12 +1951,13 @@ final class ControlRuby {
             rp.set(p);
             rp.setTextSize(p.getTextSize() * 0.5f);
             rp.setColor(tv.getCurrentTextColor());
-            rp.setAlpha(Math.round(Color.alpha(tv.getCurrentTextColor()) * tv.getAlpha()));
+            float[] an = rubyAnim.get(tv); // 换句动画期间：控件本身透明，注音跟着滚上来的这一句
+            rp.setAlpha(Math.round(Color.alpha(tv.getCurrentTextColor()) * (an != null ? an[1] : tv.getAlpha())));
             // 假名紧贴汉字的实际顶端：汉字字形顶端 − 小间隙 − 假名字形底端
             p.getTextBounds("国", 0, 1, bounds);
             int kanjiTop = bounds.top;
             rp.getTextBounds("あ", 0, 1, bounds);
-            float y = tv.getTop() + tv.getTranslationY() + tv.getExtendedPaddingTop() + l.getLineBaseline(0)
+            float y = tv.getTop() + tv.getTranslationY() + (an != null ? an[0] : 0f) + tv.getExtendedPaddingTop() + l.getLineBaseline(0)
                     + kanjiTop - p.getTextSize() * 0.06f - bounds.bottom;
             float left = tv.getLeft() + tv.getTranslationX() + tv.getCompoundPaddingLeft() - tv.getScrollX();
             int visibleEnd = l.getEllipsisCount(0) > 0 ? l.getEllipsisStart(0) : l.getLineEnd(0); // 省略号之后的字没画出来，不标
