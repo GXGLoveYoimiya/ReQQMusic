@@ -1511,12 +1511,15 @@ final class ControlRuby {
                         if (holder == null) return;
                         TextView tv = (TextView) XposedHelpers.getObjectField(holder, "titleText");
                         MediaMetadata mm = md instanceof MediaMetadata ? (MediaMetadata) md : null;
+                        // 只处理 QQ音乐 的卡片：别的 App 就算带了同样的标记，也按没有处理（不注音、不缩字号、不做动画）
+                        boolean qq = fromQQ(p.thisObject);
+                        if (!qq) mm = null;
                         // QQ音乐 正在把歌词显示在歌名一栏（下面一行是“歌名 · 歌手”）
                         boolean lyric = mm != null && mm.containsKey(KEY_SONG_LEN);
                         if (fitUi) fit(tv, mm != null && mm.containsKey(KEY_FIT)
                                 && sameText(tv, mm.getString(MediaMetadata.METADATA_KEY_TITLE)));
                         if (rubyUi) update(tv, mm);
-                        if (animUi) animate(tv, lyric, lyric ? mm.getString(MediaMetadata.METADATA_KEY_ARTIST) : null);
+                        if (animUi && qq) animate(tv, lyric, lyric ? mm.getString(MediaMetadata.METADATA_KEY_ARTIST) : null);
                         TextView artist = null;
                         try {
                             artist = (TextView) XposedHelpers.getObjectField(holder, "artistText");
@@ -1535,6 +1538,22 @@ final class ControlRuby {
             n++;
         }
         return n;
+    }
+
+    /** 这张播放卡片是不是 QQ音乐 的；看不出来时按是处理（保持原来的行为） */
+    private static boolean fromQQ(Object ctrl) {
+        String pkg = null;
+        try {
+            Object mc = XposedHelpers.getObjectField(ctrl, "mediaController");
+            if (mc instanceof android.media.session.MediaController) pkg = ((android.media.session.MediaController) mc).getPackageName();
+        } catch (Throwable ignored) {
+        }
+        if (pkg == null) try {
+            Object data = XposedHelpers.getObjectField(ctrl, "mediaData");
+            if (data != null) pkg = (String) XposedHelpers.getObjectField(data, "packageName");
+        } catch (Throwable ignored) {
+        }
+        return pkg == null || pkg.equals("com.tencent.qqmusic");
     }
 
     /** 卡片显示的文字就是这份媒体信息里的歌名（卡片会去掉首尾空白） */
