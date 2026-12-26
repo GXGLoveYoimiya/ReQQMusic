@@ -759,6 +759,7 @@ private fun SettingsPage(
     val scope = rememberCoroutineScope()
     var update by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var showNotes by remember { mutableStateOf(false) }
+    var showLicenses by remember { mutableStateOf(false) }
     val icon = remember {
         context.packageManager.getApplicationIcon(context.packageName).toBitmap(256, 256).asImageBitmap()
     }
@@ -874,10 +875,11 @@ private fun SettingsPage(
                         onClick = { openUrl(context, url) },
                     )
                 }
-                BasicComponent(
+                ArrowPreference(
                     title = stringResource(R.string.settings_license),
                     summary = stringResource(R.string.settings_license_gpl3),
                     startAction = { RowIcon(MiuixIcons.Regular.Info) },
+                    onClick = { showLicenses = true },
                 )
             }
         }
@@ -908,7 +910,57 @@ private fun SettingsPage(
             )
         }
     }
+
+    OverlayDialog(
+        show = showLicenses,
+        title = stringResource(R.string.settings_license),
+        onDismissRequest = { showLicenses = false },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Text(
+                stringResource(R.string.licenses_intro),
+                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            THIRD_PARTY.forEach { (name, license, url) ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { openUrl(context, url) }
+                        .padding(vertical = 8.dp),
+                ) {
+                    Text(name, fontWeight = FontWeight.Medium)
+                    Text(license, fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        TextButton(
+            text = stringResource(R.string.licenses_close),
+            onClick = { showLicenses = false },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.textButtonColorsPrimary(),
+        )
+    }
 }
+
+/** 用到的开源项目和数据：名称、许可、主页 */
+private val THIRD_PARTY = listOf(
+    Triple("Kuromoji", "Apache-2.0", "https://github.com/atilika/kuromoji"),
+    Triple("UniDic", "GPL-2.0 / LGPL-2.1 / BSD-3-Clause", "https://clrd.ninjal.ac.jp/unidic/"),
+    Triple("JMdict", "CC BY-SA 4.0 · Electronic Dictionary Research and Development Group", "https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project"),
+    Triple("JmdictFurigana", "CC BY-SA 4.0", "https://github.com/Doublevil/JmdictFurigana"),
+    Triple("Wikipedia", "CC BY-SA 4.0", "https://ja.wikipedia.org"),
+    Triple("miuix", "Apache-2.0", "https://github.com/compose-miuix-ui/miuix"),
+    Triple("Jetpack Compose / AndroidX", "Apache-2.0", "https://developer.android.com/jetpack/androidx"),
+    Triple("Material Components for Android", "Apache-2.0", "https://github.com/material-components/material-components-android"),
+)
 
 // ---------------------------------------------------------------- 公共组件
 

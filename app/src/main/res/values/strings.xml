@@ -27,6 +27,8 @@
     <string name="settings_donate">Donate</string>
     <string name="settings_license">License</string>
     <string name="settings_license_gpl3">GPL-3.0</string>
+    <string name="licenses_intro">Re:QQ Music is released under GPL-3.0 and uses the following open-source projects and data. Tap one to open its page.</string>
+    <string name="licenses_close">Close</string>
     <string name="lang_dialog_title">Language</string>
     <string name="lang_system">Follow system</string>
     <string name="common_ok">OK</string>
