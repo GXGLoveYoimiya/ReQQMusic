@@ -39,7 +39,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
     /** 注音字号相对正文的比例。 */
     static final float RUBY_SCALE = 0.5f;
 
-    private static final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
+    static final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "ReQQMusic");
         t.setPriority(Thread.MIN_PRIORITY);
         return t;
@@ -161,6 +161,10 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         // 长按歌词菜单：修改注音（要开注音）、歌词字体（要开歌词字体）任一项开着就挂上
         RubyFix.on = furigana && pref(SettingsActivity.KEY_RUBY_FIX);
         if (RubyFix.on || Fonts.lyricOn) RubyFix.init(cl);
+        // 播放页的歌名、歌手：跟歌词同一字体；日文歌名注音
+        PlayerTitle.font = Fonts.lyricOn;
+        PlayerTitle.ruby = furigana && pref(SettingsActivity.KEY_TITLE_RUBY);
+        try { PlayerTitle.init(); } catch (Throwable t) { Log.w(TAG, "播放页歌名: " + t); }
         if (!furigana) { Log.i(TAG, "振假名已关闭"); return; }
         if (!skip("load")) hookLoad(cl);
         if (!skip("wrap")) WordWrap.init(cl);

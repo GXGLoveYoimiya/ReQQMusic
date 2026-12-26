@@ -231,6 +231,7 @@ final class Fonts {
         if (l != songLang) Log.i(Hook.TAG, "歌词字体：这首歌按语言 " + l + " 选字体");
         songLang = l;
         songLines = lines;
+        PlayerTitle.refresh();
     }
 
     // ---------------------------------------------------------------- 语言

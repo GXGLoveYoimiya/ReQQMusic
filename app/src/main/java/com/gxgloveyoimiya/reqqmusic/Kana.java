@@ -58,6 +58,11 @@ public final class Kana {
         return out == null ? s : new String(out);
     }
 
+    public static boolean hasKana(CharSequence s) {
+        for (int i = 0; i < s.length(); i++) if (isKana(s.charAt(i))) return true;
+        return false;
+    }
+
     public static boolean hasKanji(CharSequence s) {
         for (int i = 0; i < s.length(); i++) if (isKanji(s.charAt(i))) return true;
         return false;

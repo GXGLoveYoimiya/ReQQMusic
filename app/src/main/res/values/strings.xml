@@ -33,7 +33,6 @@
     <string name="common_cancel">Cancel</string>
     <string name="update_download">Download</string>
     <string name="update_later">Later</string>
-    <string name="settings_section_lyrics">Lyrics</string>
     <string name="pref_furigana">Furigana for Japanese lyrics</string>
     <string name="pref_furigana_summary">Shows kana readings above the kanji in Japanese lyrics, corrected against the romaji lyrics when available</string>
     <string name="settings_section_match">Local song matching</string>
@@ -77,7 +76,6 @@
     <string name="nav_settings">Settings</string>
     <string name="pref_nav_blur">Navigation bar blur</string>
     <string name="pref_nav_blur_summary">Adds a frosted-glass background to the floating navigation bar</string>
-    <string name="settings_section_player">Player</string>
     <string name="pref_chorus_mark">Enhanced chorus marker</string>
     <string name="pref_chorus_mark_summary">Shows the chorus marker on the player progress bar in a clear color (semi-transparent gray by default), aligned to where the chorus starts, so it stays visible on every theme</string>
     <string name="pref_chorus_custom">Custom color</string>
@@ -177,7 +175,7 @@
     <string name="pref_font_ui_summary">Text in the QQ Music interface uses the font you choose. Takes effect after restarting QQ Music</string>
     <string name="pref_font_ui_pick">Interface font</string>
     <string name="pref_font_lyric">Change the lyrics font</string>
-    <string name="pref_font_lyric_summary">Lyrics in QQ Music use the fonts you choose. You can set a font for each language; lines in other languages use the default. Takes effect after restarting QQ Music</string>
+    <string name="pref_font_lyric_summary">Lyrics in QQ Music, and the song title and artist in the player, use the fonts you choose. You can set a font for each language; lines in other languages use the default. Takes effect after restarting QQ Music</string>
     <string name="pref_font_ctrl">Change the playback control font</string>
     <string name="pref_font_ctrl_summary">Lyrics, song title and artist in the QQ Music playback control in the notification shade and on the lock screen use the font you choose. Only QQ Music cards are affected. Requires \"System UI\" to be checked for the module in LSPosed, and takes effect after restarting the phone</string>
     <string name="pref_font_ctrl_pick">Control font</string>
@@ -199,10 +197,9 @@
     <string name="font_import_unavailable">The module is not enabled in LSPosed, so fonts cannot be imported.</string>
     <string name="font_import_done">Imported %1$s</string>
     <string name="group_ruby">Furigana</string>
-    <string name="group_ruby_summary">Add kana readings to Japanese lyrics and correct them</string>
     <string name="group_control">Media controls</string>
     <string name="group_control_summary">Show lyrics in the notification and lock screen media controls</string>
-    <string name="group_player_summary">Chorus mark on the progress bar</string>
+    <string name="group_player_summary">Furigana for Japanese lyrics and chorus marks on the progress bar</string>
     <string name="group_fonts_summary">Change the fonts of the app, lyrics and media controls</string>
     <string name="group_local">Local songs</string>
     <string name="group_local_summary">Fix tags and imports, and match local songs automatically</string>
@@ -212,4 +209,8 @@
     <string name="font_pick_lyric_title">Lyrics font (%1$s)</string>
     <string name="font_pick_lyric_hint">Used for all lyrics in this language (%1$s). Takes effect immediately.</string>
     <string name="font_pick_lyric_hint_default">Used for lyrics in languages without their own font. Takes effect immediately.</string>
+    <string name="group_player">Player</string>
+    <string name="group_chorus">Chorus</string>
+    <string name="pref_title_ruby">Add furigana to song titles in the player</string>
+    <string name="pref_title_ruby_summary">Shows readings above the kanji in Japanese song titles on the cover and lyrics pages. Requires furigana to be on. Takes effect after restarting QQ Music</string>
 </resources>

@@ -33,7 +33,6 @@
     <string name="common_cancel">取消</string>
     <string name="update_download">下载</string>
     <string name="update_later">稍后</string>
-    <string name="settings_section_lyrics">歌词</string>
     <string name="pref_furigana">日文歌词注音</string>
     <string name="pref_furigana_summary">为日文歌词中的汉字标注假名，有罗马音歌词时据此校正读音</string>
     <string name="settings_section_match">本地歌曲匹配</string>
@@ -77,7 +76,6 @@
     <string name="nav_settings">设置</string>
     <string name="pref_nav_blur">底栏模糊</string>
     <string name="pref_nav_blur_summary">为悬浮底栏添加毛玻璃背景</string>
-    <string name="settings_section_player">播放页</string>
     <string name="pref_chorus_mark">副歌标记增强</string>
     <string name="pref_chorus_mark_summary">以醒目的颜色（默认半透明灰）显示播放页进度条上的副歌标记，并对准副歌开始的位置，避免在部分主题下难以辨认</string>
     <string name="pref_chorus_custom">自定义颜色</string>
@@ -177,7 +175,7 @@
     <string name="pref_font_ui_summary">QQ音乐 界面上的文字改用指定字体。重启 QQ音乐 后生效</string>
     <string name="pref_font_ui_pick">界面字体</string>
     <string name="pref_font_lyric">更换歌词字体</string>
-    <string name="pref_font_lyric_summary">QQ音乐 中的歌词改用指定字体。可以按语言分别设置，其他语言的歌词使用默认字体。重启 QQ音乐 后生效</string>
+    <string name="pref_font_lyric_summary">QQ音乐 中的歌词以及播放页的歌名和歌手改用指定字体。可以按语言分别设置，其他语言的歌词使用默认字体。重启 QQ音乐 后生效</string>
     <string name="pref_font_ctrl">更换播放控件字体</string>
     <string name="pref_font_ctrl_summary">通知栏和锁屏播放控件中的歌词、歌名和歌手改用指定字体，仅对 QQ音乐 的播放控件有效。需在 LSPosed 中为模块勾选“系统界面”，并重启手机后生效</string>
     <string name="pref_font_ctrl_pick">控件字体</string>
@@ -199,10 +197,9 @@
     <string name="font_import_unavailable">模块未在 LSPosed 中启用，无法导入字体。</string>
     <string name="font_import_done">已导入 %1$s</string>
     <string name="group_ruby">歌词注音</string>
-    <string name="group_ruby_summary">为日文歌词标注假名读音，并可修改注音</string>
     <string name="group_control">播放控件</string>
     <string name="group_control_summary">在通知栏和锁屏的播放控件中显示歌词</string>
-    <string name="group_player_summary">在进度条上标出副歌</string>
+    <string name="group_player_summary">为日文歌词标注假名读音，在进度条上标出副歌</string>
     <string name="group_fonts_summary">更换 QQ音乐 界面、歌词和播放控件的字体</string>
     <string name="group_local">本地歌曲</string>
     <string name="group_local_summary">修正标签和导入，自动匹配本地歌曲</string>
@@ -212,4 +209,8 @@
     <string name="font_pick_lyric_title">歌词字体（%1$s）</string>
     <string name="font_pick_lyric_hint">这首歌识别为%1$s，所选字体用于所有%1$s歌词，立即生效。</string>
     <string name="font_pick_lyric_hint_default">默认字体用于没有单独设置字体的语言，立即生效。</string>
+    <string name="group_player">播放器</string>
+    <string name="group_chorus">副歌</string>
+    <string name="pref_title_ruby">为播放页歌名注音</string>
+    <string name="pref_title_ruby_summary">在封面页和歌词页的日文歌名汉字上方标注读音。需开启歌词注音，重启 QQ音乐 后生效</string>
 </resources>

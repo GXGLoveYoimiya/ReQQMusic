@@ -166,6 +166,7 @@ class SettingsActivity : LocalizedActivity() {
         const val KEY_CHECK_UPDATE = "check_update"
         const val KEY_FURIGANA = "furigana"
         const val KEY_RUBY_FIX = "ruby_fix"
+        const val KEY_TITLE_RUBY = "player_title_ruby"
         const val KEY_MATCH_GUARD = "match_guard"
         const val KEY_MATCH_MANUAL = "match_manual"
         const val KEY_MATCH_ALL = "match_all"
@@ -249,6 +250,7 @@ private fun openUrl(context: Context, url: String) {
 private val FEATURES = listOf(
     SettingsActivity.KEY_FURIGANA to true,
     SettingsActivity.KEY_RUBY_FIX to false,
+    SettingsActivity.KEY_TITLE_RUBY to false,
     SettingsActivity.KEY_MATCH_GUARD to false,
     SettingsActivity.KEY_MATCH_MANUAL to false,
     SettingsActivity.KEY_MATCH_ALL to false,
@@ -596,12 +598,10 @@ private fun InfoRow(label: String, value: String) {
 private class FeatureGroup(val title: Int, val summary: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector, val keys: List<String>)
 
 private val FEATURE_GROUPS = listOf(
-    FeatureGroup(R.string.group_ruby, R.string.group_ruby_summary, MiuixIcons.Regular.Notes,
-        listOf(SettingsActivity.KEY_FURIGANA, SettingsActivity.KEY_RUBY_FIX)),
+    FeatureGroup(R.string.group_player, R.string.group_player_summary, MiuixIcons.Regular.Album,
+        listOf(SettingsActivity.KEY_FURIGANA, SettingsActivity.KEY_RUBY_FIX, SettingsActivity.KEY_TITLE_RUBY, SettingsActivity.KEY_CHORUS_MARK)),
     FeatureGroup(R.string.group_control, R.string.group_control_summary, MiuixIcons.Regular.Play,
         listOf(SettingsActivity.KEY_LYRIC_TITLE, SettingsActivity.KEY_LYRIC_TITLE_RUBY, SettingsActivity.KEY_LYRIC_TITLE_SPLIT, SettingsActivity.KEY_LYRIC_TITLE_ANIM)),
-    FeatureGroup(R.string.settings_section_player, R.string.group_player_summary, MiuixIcons.Regular.Album,
-        listOf(SettingsActivity.KEY_CHORUS_MARK)),
     FeatureGroup(R.string.settings_section_fonts, R.string.group_fonts_summary, MiuixIcons.Regular.Create,
         listOf(SettingsActivity.KEY_FONT_UI, SettingsActivity.KEY_FONT_LYRIC, SettingsActivity.KEY_FONT_CTRL)),
     FeatureGroup(R.string.group_local, R.string.group_local_summary, MiuixIcons.Regular.Folder,
@@ -674,13 +674,21 @@ private fun FeatureGroupPage(index: Int, prefs: SharedPreferences, enabledCount:
             overscrollEffect = null,
         ) {
             when (index) {
-                0 -> item {
-                    Spacer(Modifier.height(12.dp))
-                    Group {
-                        PrefSwitch(prefs, SettingsActivity.KEY_FURIGANA, true, MiuixIcons.Regular.Notes,
-                            R.string.pref_furigana, R.string.pref_furigana_summary, onChange)
-                        PrefSwitch(prefs, SettingsActivity.KEY_RUBY_FIX, false, MiuixIcons.Regular.Edit,
-                            R.string.pref_ruby_fix, R.string.pref_ruby_fix_summary, onChange)
+                0 -> {
+                    item {
+                        SmallTitle(stringResource(R.string.group_ruby))
+                        Group {
+                            PrefSwitch(prefs, SettingsActivity.KEY_FURIGANA, true, MiuixIcons.Regular.Notes,
+                                R.string.pref_furigana, R.string.pref_furigana_summary, onChange)
+                            PrefSwitch(prefs, SettingsActivity.KEY_RUBY_FIX, false, MiuixIcons.Regular.Edit,
+                                R.string.pref_ruby_fix, R.string.pref_ruby_fix_summary, onChange)
+                            PrefSwitch(prefs, SettingsActivity.KEY_TITLE_RUBY, false, MiuixIcons.Regular.Music,
+                                R.string.pref_title_ruby, R.string.pref_title_ruby_summary, onChange)
+                        }
+                    }
+                    item {
+                        SmallTitle(stringResource(R.string.group_chorus))
+                        Group { ChorusPrefs(prefs, onChange) }
                     }
                 }
                 1 -> item {
@@ -709,10 +717,6 @@ private fun FeatureGroupPage(index: Int, prefs: SharedPreferences, enabledCount:
                     }
                 }
                 2 -> item {
-                    Spacer(Modifier.height(12.dp))
-                    Group { ChorusPrefs(prefs, onChange) }
-                }
-                3 -> item {
                     Spacer(Modifier.height(12.dp))
                     Group { FontPrefs(prefs, onChange) }
                 }
