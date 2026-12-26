@@ -189,6 +189,18 @@ final class FontPick {
                 out.add(new Item(Fonts.IMP + f.getName(), ff.family, coverage(f, 0), preview(f, 0)));
             }
         }
+        // 目录列不出来时（权限不够），至少把设置里已经选用的导入字体列上
+        java.util.Set<String> have = new java.util.HashSet<>();
+        for (Item it : out) have.add(it.spec);
+        java.util.List<String> used = new ArrayList<>(java.util.Arrays.asList(Fonts.lyric));
+        used.add(Fonts.ctrlSpec);
+        for (String sp : used) {
+            if (sp == null || !sp.startsWith(Fonts.IMP) || !have.add(sp)) continue;
+            File f = Fonts.file(sp);
+            if (f == null || !f.canRead()) continue;
+            FontFile ff = FontFile.read(f, 0, loc);
+            if (ff != null) out.add(new Item(sp, ff.family, coverage(f, 0), preview(f, 0)));
+        }
         final class Cand { File file; int idx, weight; }
         Map<String, Cand> fam = new LinkedHashMap<>();
         try {

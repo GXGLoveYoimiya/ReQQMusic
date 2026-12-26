@@ -120,6 +120,8 @@ private fun preview(file: File, idx: Int): Typeface? = try {
 private fun loadFonts(ctx: Context): List<FontItem> {
     val loc = ctx.resources.configuration.locales[0] ?: Locale.getDefault()
     val out = ArrayList<FontItem>()
+    // 目录要让 QQ音乐 能列出（长按歌词选字体时用）
+    fontDir(ctx)?.takeIf { it.exists() }?.let { it.setReadable(true, false); it.setExecutable(true, false) }
     fontDir(ctx)?.listFiles()?.sortedBy { it.name.lowercase() }?.forEach { f ->
         val ff = FontFile.read(f, 0, loc) ?: return@forEach
         out += FontItem(Fonts.IMP + f.name, ff.family, coverage(bare(f, 0), f), preview(f, 0), true)
