@@ -1674,11 +1674,11 @@ final class ControlRuby {
             float ty = d * (1f - f);
             tv.setTranslationY(ty);
             tv.setAlpha(Math.min(1f, f * 1.4f));
-            // 按控件原来的位置裁剪：滑上来的这一句不会盖到下面一行
-            clip.set(0, Math.round(-ty), w, Math.round(h - ty));
+            // 只裁下边：滑上来的这一句不会盖到下面一行；上边不裁
+            clip.set(0, Math.round(-ty - h), w, Math.round(h - ty));
             tv.setClipBounds(clip);
             ghost.dy = -d * f;
-            ghost.fade = Math.max(0f, 1f - f * 1.4f);
+            ghost.fade = Math.max(0f, 1f - f * 2f);
             ghost.invalidateSelf();
             RubyLayer l = layers.get(card);
             if (l != null) l.invalidateSelf();
@@ -1728,10 +1728,8 @@ final class ControlRuby {
             float dx = hg == android.view.Gravity.CENTER_HORIZONTAL ? (avail - w) / 2f
                     : (hg == android.view.Gravity.RIGHT || hg == android.view.Gravity.END) ? avail - w : 0f;
             float x = tv.getLeft() + tv.getCompoundPaddingLeft() + Math.max(0f, dx);
-            c.save();
-            c.clipRect(tv.getLeft(), tv.getTop(), tv.getRight(), tv.getBottom()); // 只在歌名这一行的范围里
+            // 不裁剪：往上走的同时淡掉，走到上边之前就已经看不见，不会出现一条硬边
             c.drawText(text, 0, text.length(), x, y - tv.getTranslationY() + dy, paint);
-            c.restore();
         }
 
         @Override public void setAlpha(int alpha) {}
