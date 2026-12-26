@@ -1667,8 +1667,8 @@ final class ControlRuby {
         else if (tv.getAlpha() < 1f) return; // 系统界面自己在调透明度（展开、收起），不插手
         final android.view.ViewGroup card = (android.view.ViewGroup) tv.getParent();
         final int h = tv.getHeight();
-        // 参数照 QQ音乐 封面页的多行歌词：换行 600ms、曲线 (0.15, 0.44, 0.37, 0.95)，
-        // 离开的一句变小变淡、进来的一句由略小略淡长到正常
+        // 曲线照 QQ音乐 封面页的多行歌词 (0.15, 0.44, 0.37, 0.95)，离开的一句变小、进来的一句由略小长到正常。
+        // 它那里同时显示好几行，这里只有一行，所以时长缩短到 480ms，两句的淡入淡出错开
         final float d = h;              // 滚动距离：整整一行
         final float feather = h * 0.5f; // 渐隐带的宽度
         final OldLine ghost = new OldLine(tv, old, oldSize == null ? tv.getTextSize() : oldSize, feather);
@@ -1679,16 +1679,18 @@ final class ControlRuby {
         // 句子换得很快（拆开的短句、快歌）时缩短动画，免得一句还没滚到位下一句就来了（QQ音乐 遇到短句也不做完整动画）
         long now = android.os.SystemClock.uptimeMillis();
         Long prev = lastChange.put(tv, now);
-        va.setDuration(prev != null && now - prev < 1200 ? 280 : 600);
+        va.setDuration(prev != null && now - prev < 1200 ? 280 : 480);
         va.setInterpolator(new android.view.animation.PathInterpolator(0.15f, 0.44f, 0.37f, 0.95f));
         va.addUpdateListener(a -> {
             try {
                 float f = (float) a.getAnimatedValue();
                 ghost.dy = -d * f;
-                ghost.fade = 1f - f;
+                // 两句错开淡入淡出：上一句在前一小半就淡完，这一句后一半才清楚，
+                // 同一时间只有一句是清楚的（这里只有一行的位置，两句都半透明叠在一起就是重影）
+                ghost.fade = Math.max(0f, 1f - f / 0.4f);
                 ghost.scale = 1f - SCALE_GAP * f;
                 fresh.dy = d * (1f - f);
-                fresh.fade = 0.3f + 0.7f * f;
+                fresh.fade = Math.max(0f, Math.min(1f, (f - 0.25f) / 0.5f));
                 fresh.scale = 1f - SCALE_GAP * (1f - f);
                 rubyAnim.put(tv, new float[]{fresh.dy, fresh.fade});
                 ghost.invalidateSelf();
@@ -1727,9 +1729,9 @@ final class ControlRuby {
             card.getOverlay().add(ghost);
             card.getOverlay().add(fresh);
             fresh.dy = d;
-            fresh.fade = 0.3f;
+            fresh.fade = 0f;
             fresh.scale = 1f - SCALE_GAP;
-            rubyAnim.put(tv, new float[]{d, 0.3f});
+            rubyAnim.put(tv, new float[]{d, 0f});
             tv.setTag(ANIM_TAG, va);
             tv.setAlpha(0f);
             va.start();
