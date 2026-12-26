@@ -84,8 +84,9 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         // 系统界面：“为播放控件中的歌词注音”（在播放卡片的歌名上画注音）；“拆分播放控件中的长句”里放不下的句子缩小字号
         if (systemUi) {
             if (!lp.packageName.equals(lp.processName)) return;
-            boolean ruby = pref(SettingsActivity.KEY_LYRIC_TITLE_RUBY), fit = pref(SettingsActivity.KEY_LYRIC_TITLE_SPLIT);
-            if (pref(SettingsActivity.KEY_LYRIC_TITLE) && (ruby || fit)) try { ControlRuby.initSystemUi(lp.classLoader, ruby, fit); } catch (Throwable t) { Log.w(TAG, "控件注音: " + t); }
+            boolean ruby = pref(SettingsActivity.KEY_LYRIC_TITLE_RUBY), fit = pref(SettingsActivity.KEY_LYRIC_TITLE_SPLIT),
+                    anim = pref(SettingsActivity.KEY_LYRIC_TITLE_ANIM);
+            if (pref(SettingsActivity.KEY_LYRIC_TITLE) && (ruby || fit || anim)) try { ControlRuby.initSystemUi(lp.classLoader, ruby, fit, anim); } catch (Throwable t) { Log.w(TAG, "控件注音: " + t); }
             return;
         }
         // 播放进程：只做“在播放控件中显示歌词”（媒体会话由播放进程更新），其它功能都只在主进程

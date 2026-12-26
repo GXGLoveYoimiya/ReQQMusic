@@ -41,6 +41,8 @@ final class ControlRuby {
     static final String KEY = "com.gxgloveyoimiya.reqqmusic.RUBY";
     /** 播放进程给 QQ音乐 的媒体信息打的标记：系统界面只缩小带这个标记的歌名，不动其他播放器 */
     static final String KEY_FIT = "com.gxgloveyoimiya.reqqmusic.FIT";
+    /** 下面一行“歌名 · 歌手”里歌名部分的长度（播放进程写，系统界面读） */
+    static final String KEY_SONG_LEN = "com.gxgloveyoimiya.reqqmusic.SONG_LEN";
     private static final String FILE = "reqqmusic_control_ruby.tsv";
     private static final String MAIN_SIG_FILE = "reqqmusic_main_sig";
     private static final int MAX_CACHED_LINES = 1500;
@@ -857,7 +859,7 @@ final class ControlRuby {
      */
     static boolean isInfoLine(String line) {
         if (line == null || line.isEmpty()) return false;
-        if (Furigana.isCredit(line) || isZhCredit(line)) return true;
+        if (Furigana.isCredit(line) || isZhCredit(line) || isEnglishCredit(line)) return true;
         for (String w : INFO_WORDS) if (line.contains(w)) return true;
         return false;
     }
@@ -904,8 +906,46 @@ final class ControlRuby {
         return solveNWaySplit(line, ts, te, spaceCands, 2.0f, REMOTE_MAX_WIDTH_JP);
     }
 
+    /** 补助动词、助动词等：て/で、助词后面紧跟它们时不是新的一节（“喜んで|いる”不切） */
+    private static final String[] AUX_START = {"いる", "いた", "いて", "いま", "いれ", "ある", "あっ", "あり", "あれ",
+            "おく", "おい", "おこ", "おけ", "しま", "ちゃ", "じゃ", "くる", "くれ", "きた", "きて", "こな", "いく", "いけ", "いっ",
+            "いか", "みる", "みて", "みた", "みよ", "ほし", "くだ", "もら", "あげ", "ない", "なか", "なく", "なけ", "です", "でし",
+            "だろ", "しょ", "しな", "たま", "すぎ", "られ", "させ", "せる", "ばか", "ほど", "まで", "から", "だけ", "しか", "など", "なら", "けど", "けれ"};
+
+    /** 系统自带的分词（ICU，按词典切日文）：下标处是不是词的边界；出错返回 null（只用自己的规则） */
+    static boolean[] wordBounds(String s) {
+        try {
+            android.icu.text.BreakIterator bi = android.icu.text.BreakIterator.getWordInstance(java.util.Locale.JAPANESE);
+            bi.setText(s);
+            boolean[] r = new boolean[s.length() + 1];
+            for (int p = bi.first(); p != android.icu.text.BreakIterator.DONE; p = bi.next()) r[p] = true;
+            return r;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** cut 后面那个词（到下一个词边界）是不是能单独起头的实词：至少两个字，不是补助动词、助词 */
+    private static boolean contentWordAt(String line, int cut, int te, boolean[] wb) {
+        int q = cut + 1;
+        while (q < te && !wb[q]) q++;
+        if (q - cut < 2) return false;
+        if ("っんゃゅょぁぃぅぇぉゎーがをはへやのねよさぞぜわ".indexOf(line.charAt(cut)) >= 0) return false;
+        for (String a : AUX_START) if (line.startsWith(a, cut)) return false;
+        return true;
+    }
+
+    /** cut 前一个字是单独的助词：它自己是一个词，前面那个词也不是单个平假名（“な/に”这种是分词没认出“なに”） */
+    private static boolean particleToken(String line, int ts, int cut, boolean[] wb) {
+        if (!wb[cut - 1] || cut - 2 < ts) return false;
+        int j = cut - 2;
+        while (j > ts && !wb[j]) j--;
+        return cut - 1 - j >= 2 || !isHiraChar(line.charAt(cut - 2));
+    }
+
     private static List<Segment> splitByPunctOrParticle(String line, int ts, int te) {
         List<CutCand> cands = new ArrayList<>();
+        boolean[] wb = wordBounds(line);
         int quoteDepth = "「『（(".indexOf(line.charAt(ts)) >= 0 ? 1 : 0; // 循环从第 2 个字起看前一个字，第 1 个字在这里计入
 
         for (int cut = ts + 2; cut <= te - 2; cut++) {
@@ -923,6 +963,8 @@ final class ControlRuby {
             if (PUNCT_AFTER.indexOf(prev) >= 0) {
                 matched = true;
                 bonus = -2.5f;
+            } else if (wb != null && !wb[cut]) {
+                continue; // 系统分词认为这里在一个词中间
             } else {
                 // 多字助词/接续词（けれど/ながら/から/まで/けど/のに/ので/ても/でも/って/だけ 等）
                 String mpFound = null;
@@ -969,6 +1011,9 @@ final class ControlRuby {
                         } else if (prev == 'を' && isHiraChar(nxt) && nxt != 'っ' && nxt != 'ん') {
                             matched = true;
                             bonus = -0.5f;
+                        } else if (wb != null && "はがをにともで".indexOf(prev) >= 0 && particleToken(line, ts, cut, wb) && isHiraChar(nxt) && contentWordAt(line, cut, te, wb)) {
+                            matched = true; // 助词后面接平假名写的实词（“あなたが|ひとり”）
+                            bonus = 0.3f;
                         }
                     }
                 }
@@ -978,6 +1023,9 @@ final class ControlRuby {
                     if (nxt != '来' && (isKanjiChar(nxt) || isKataChar(nxt) || "「『（(".indexOf(nxt) >= 0)) {
                         matched = true;
                         bonus = -0.3f;
+                    } else if (wb != null && isHiraChar(nxt) && contentWordAt(line, cut, te, wb)) {
+                        matched = true; // て/で形后面接平假名写的实词（“喜んで|あなた”）
+                        bonus = 0.2f;
                     }
                 }
             }
@@ -1393,11 +1441,12 @@ final class ControlRuby {
     private static final Map<android.view.ViewGroup, RubyLayer> layers = new java.util.WeakHashMap<>();
 
     /** 系统界面里：画注音（“为播放控件中的歌词注音”）；放不下的歌词缩小字号（“拆分播放控件中的长句”） */
-    private static volatile boolean rubyUi, fitUi;
+    private static volatile boolean rubyUi, fitUi, animUi;
 
-    static void initSystemUi(ClassLoader cl, boolean ruby, boolean fit) {
+    static void initSystemUi(ClassLoader cl, boolean ruby, boolean fit, boolean anim) {
         rubyUi = ruby;
         fitUi = fit;
+        animUi = anim;
         int n = 0;
         // 通知栏、锁屏的播放卡片；焦点通知（灵动岛）的播放卡片。都在 setInfoText 里按媒体信息设置歌名
         n += hookInfoText(cl, "com.android.systemui.statusbar.notification.mediacontrol.MiuiMediaViewControllerImpl", "holder");
@@ -1419,7 +1468,7 @@ final class ControlRuby {
             });
         }
         if (!ruby) {
-            Log.i(Hook.TAG, "控件歌词：系统界面挂钩 " + n + " 处（缩小放不下的歌词）");
+            Log.i(Hook.TAG, "控件歌词：系统界面挂钩 " + n + " 处");
             return;
         }
         // 歌名重画（文字、位置、透明度变化）时，浮层跟着重画
@@ -1451,13 +1500,22 @@ final class ControlRuby {
                         Object md = XposedHelpers.getObjectField(p.thisObject, "mediaMataData");
                         if (holder == null) return;
                         TextView tv = (TextView) XposedHelpers.getObjectField(holder, "titleText");
-                        if (fitUi) fit(tv, md instanceof MediaMetadata && ((MediaMetadata) md).containsKey(KEY_FIT)
-                                && sameText(tv, ((MediaMetadata) md).getString(MediaMetadata.METADATA_KEY_TITLE)));
-                        if (rubyUi) update(tv, md instanceof MediaMetadata ? (MediaMetadata) md : null);
-                        if (fitUi) try { // 下面一行“歌名-歌手”放不下也缩小字号（只在 QQ音乐 显示歌词时）
-                            fitArtist((TextView) XposedHelpers.getObjectField(holder, "artistText"),
-                                    md instanceof MediaMetadata && ((MediaMetadata) md).containsKey(KEY_FIT));
+                        MediaMetadata mm = md instanceof MediaMetadata ? (MediaMetadata) md : null;
+                        // QQ音乐 正在把歌词显示在歌名一栏（下面一行是“歌名 · 歌手”）
+                        boolean lyric = mm != null && mm.containsKey(KEY_SONG_LEN);
+                        if (fitUi) fit(tv, mm != null && mm.containsKey(KEY_FIT)
+                                && sameText(tv, mm.getString(MediaMetadata.METADATA_KEY_TITLE)));
+                        if (rubyUi) update(tv, mm);
+                        if (animUi) animate(tv, lyric);
+                        TextView artist = null;
+                        try {
+                            artist = (TextView) XposedHelpers.getObjectField(holder, "artistText");
                         } catch (Throwable ignored) {
+                        }
+                        if (artist != null) {
+                            if (lyric) styleArtist(artist, mm);
+                            // 下面一行“歌名 · 歌手”放不下也缩小字号，还放不下就在原来的高度里排成两行（只在 QQ音乐 显示歌词时）
+                            if (fitUi) fitArtist(artist, lyric || (mm != null && mm.containsKey(KEY_FIT)));
                         }
                     } catch (Throwable t) {
                         Log.w(Hook.TAG, "控件注音: " + t);
@@ -1498,19 +1556,176 @@ final class ControlRuby {
         }
         final float b = base;
         if (!ours) {
+            oneLine(tv);
             if (tv.getTextSize() != b) tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, b);
             return;
         }
-        if (applyFit(tv, b)) return;
+        if (applyArtistFit(tv, b)) return;
+        final String want = String.valueOf(tv.getText());
         tv.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
             @Override
             public boolean onPreDraw() {
                 android.view.ViewTreeObserver o = tv.getViewTreeObserver();
                 if (o.isAlive()) o.removeOnPreDrawListener(this);
-                return !applyFit(tv, b) || tv.getTextSize() == b;
+                if (!want.equals(String.valueOf(tv.getText()))) return true; // 这期间文字已经换了，交给下一次
+                return !applyArtistFit(tv, b) || tv.getTextSize() == b;
             }
         });
     }
+
+    /** 歌手一栏改成两行前的原始设置，恢复成一行时用 */
+    private static final class OneLine {
+        int maxLines, maxHeight;
+        boolean hScroll, pad;
+        float mult, extra;
+        android.text.TextUtils.TruncateAt ellipsize;
+    }
+
+    private static final Map<TextView, OneLine> twoLine = new java.util.WeakHashMap<>();
+    private static String lastTwoLineLog;
+
+    /** 一行缩到最小字号还放不下时，在控件原来的高度里排成两行（字号按两行刚好放下算），其它控件位置不动 */
+    private static boolean applyArtistFit(TextView tv, float b) {
+        float avail = tv.getWidth() - tv.getCompoundPaddingLeft() - tv.getCompoundPaddingRight();
+        if (avail <= 0) return false;
+        lockHeight(tv, b);
+        CharSequence t = tv.getText();
+        if (t == null) t = "";
+        android.text.TextPaint paint = new android.text.TextPaint(tv.getPaint());
+        paint.setTextSize(b);
+        float need = android.text.Layout.getDesiredWidth(t, paint);
+        float scale = need <= avail ? 1f : avail / need * 0.98f;
+        if (scale >= MIN_FIT) {
+            oneLine(tv);
+            setSize(tv, b * scale, scale, t);
+            return true;
+        }
+        int h = tv.getMinHeight() - tv.getCompoundPaddingTop() - tv.getCompoundPaddingBottom();
+        if (h <= 0) return true;
+        // 从一行的最小字号往下找，直到两行的总高度放得进原来的高度（最小到原字号的 45%）
+        float mult = 0.92f;
+        float s = b * MIN_FIT;
+        android.text.StaticLayout l = null;
+        for (; s >= b * 0.45f; s -= b * 0.02f) {
+            paint.setTextSize(s);
+            l = android.text.StaticLayout.Builder.obtain(t, 0, t.length(), paint, (int) avail)
+                    .setMaxLines(2).setEllipsize(android.text.TextUtils.TruncateAt.END)
+                    .setLineSpacing(0f, mult).setIncludePad(false).build();
+            if (l.getHeight() <= h) break;
+        }
+        if (!twoLine.containsKey(tv)) {
+            OneLine o = new OneLine();
+            o.maxLines = tv.getMaxLines();
+            o.maxHeight = tv.getMaxHeight();
+            o.hScroll = tv.isHorizontallyScrollable();
+            o.pad = tv.getIncludeFontPadding();
+            o.mult = tv.getLineSpacingMultiplier();
+            o.extra = tv.getLineSpacingExtra();
+            o.ellipsize = tv.getEllipsize();
+            twoLine.put(tv, o);
+            tv.setHorizontallyScrolling(false);
+            tv.setMaxLines(2);
+            tv.setIncludeFontPadding(false);
+            tv.setLineSpacing(0f, mult);
+            tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        }
+        if (!t.toString().equals(lastTwoLineLog)) {
+            lastTwoLineLog = t.toString();
+            Log.i(Hook.TAG, "控件歌词：歌手一栏排成两行，字号 " + Math.round(s / b * 100) + "%（" + t + "）"
+                    + (l != null && l.getEllipsisCount(l.getLineCount() - 1) > 0 ? "，仍有省略" : ""));
+        }
+        setSize(tv, s, s / b, t);
+        return true;
+    }
+
+    /** 恢复成原来的一行 */
+    private static void oneLine(TextView tv) {
+        OneLine o = twoLine.remove(tv);
+        if (o == null) return;
+        tv.setHorizontallyScrolling(o.hScroll);
+        if (o.maxLines > 0) tv.setMaxLines(o.maxLines);
+        else tv.setMaxHeight(o.maxHeight > 0 ? o.maxHeight : Integer.MAX_VALUE);
+        tv.setIncludeFontPadding(o.pad);
+        tv.setLineSpacing(o.extra, o.mult);
+        tv.setEllipsize(o.ellipsize);
+    }
+
+    private static void setSize(TextView tv, float target, float scale, CharSequence t) {
+        if (scale < 1f) fitText.put(tv, t.toString()); else fitText.remove(tv);
+        if (Math.abs(tv.getTextSize() - target) >= 0.5f) tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, target);
+    }
+
+    /** 第一次在原字号下排好版时，记下高度并锁住；文字竖直居中 */
+    private static void lockHeight(TextView tv, float b) {
+        if (tv.getTextSize() == b && !twoLine.containsKey(tv) && tv.getHeight() > 0 && tv.getMinHeight() < tv.getHeight()) {
+            tv.setMinHeight(tv.getHeight());
+            tv.setGravity((tv.getGravity() & ~android.view.Gravity.VERTICAL_GRAVITY_MASK) | android.view.Gravity.CENTER_VERTICAL);
+        }
+    }
+
+    /** “歌名 · 歌手”：歌名稍粗，歌手稍淡，一眼分得开（只改这个控件里的显示，不改媒体信息） */
+    private static void styleArtist(TextView tv, MediaMetadata m) {
+        CharSequence t = tv.getText();
+        if (t == null || t.length() == 0) return;
+        if (t instanceof android.text.Spanned && ((android.text.Spanned) t).getSpans(0, t.length(), Dim.class).length > 0) return;
+        int len;
+        try {
+            len = Integer.parseInt(m.getString(KEY_SONG_LEN));
+        } catch (Throwable e) {
+            return;
+        }
+        String s = t.toString();
+        if (len <= 0 || len > s.length() || !s.startsWith(LyricTitle.SEP, len)) return;
+        android.text.SpannableString sp = new android.text.SpannableString(s);
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            android.graphics.Typeface tf = tv.getTypeface() != null ? tv.getTypeface() : android.graphics.Typeface.DEFAULT;
+            int w = Math.min(1000, Math.max(tf.getWeight(), 400) + 150);
+            sp.setSpan(new android.text.style.TypefaceSpan(android.graphics.Typeface.create(tf, w, false)), 0, len, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        sp.setSpan(new Dim(), len, s.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        tv.setText(sp);
+    }
+
+    /** 把文字颜色的透明度乘上 0.7（跟随卡片当前的取色，不写死颜色） */
+    static final class Dim extends android.text.style.CharacterStyle implements android.text.style.UpdateAppearance {
+        @Override
+        public void updateDrawState(android.text.TextPaint tp) {
+            tp.setAlpha(Math.round(tp.getAlpha() * 0.7f));
+        }
+    }
+
+    /** 歌名控件 → 上一次显示的那句；换成新的一句时淡入并轻轻上移 */
+    private static final Map<TextView, String> lastTitle = new java.util.WeakHashMap<>();
+
+    private static void animate(TextView tv, boolean lyric) {
+        if (tv == null) return;
+        String s = String.valueOf(tv.getText());
+        String old = lastTitle.put(tv, s);
+        if (!lyric || old == null || old.equals(s) || !tv.isShown()) return;
+        float alpha = tv.getAlpha();
+        if (alpha < 1f && tv.getTag(ANIM_TAG) == null) return; // 系统界面自己在调透明度（展开、收起），不插手
+        tv.animate().cancel();
+        float dy = tv.getResources().getDisplayMetrics().density * 5f;
+        tv.setTag(ANIM_TAG, Boolean.TRUE);
+        tv.setAlpha(0f);
+        tv.setTranslationY(dy);
+        android.view.ViewParent parent = tv.getParent();
+        tv.animate().alpha(1f).translationY(0f).setDuration(240)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                .setUpdateListener(a -> {
+                    RubyLayer l = parent instanceof android.view.ViewGroup ? layers.get(parent) : null;
+                    if (l != null) l.invalidateSelf();
+                })
+                .withEndAction(() -> {
+                    tv.setTag(ANIM_TAG, null);
+                    tv.setAlpha(1f);
+                    tv.setTranslationY(0f);
+                })
+                .start();
+    }
+
+    /** 歌名控件上标记“透明度是我们的动画在改” */
+    private static final int ANIM_TAG = 0x7e0a11c3;
 
     private static void fit(TextView tv, boolean ours) {
         if (tv == null) return;
@@ -1529,11 +1744,14 @@ final class ControlRuby {
             return;
         }
         if (applyFit(tv, b)) return;
+        final String want = st;
         tv.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
             @Override
             public boolean onPreDraw() {
                 android.view.ViewTreeObserver o = tv.getViewTreeObserver();
                 if (o.isAlive()) o.removeOnPreDrawListener(this);
+                // 这期间已经换成了别的文字（例如署名、版权等信息行）：不按上一句的结果缩小
+                if (!want.equals(String.valueOf(tv.getText()))) return true;
                 return !applyFit(tv, b) || tv.getTextSize() == b;
             }
         });
@@ -1543,11 +1761,7 @@ final class ControlRuby {
     private static boolean applyFit(TextView tv, float b) {
         float avail = tv.getWidth() - tv.getCompoundPaddingLeft() - tv.getCompoundPaddingRight();
         if (avail <= 0) return false;
-        // 第一次在原字号下排好版时，记下高度并锁住
-        if (tv.getTextSize() == b && tv.getHeight() > 0 && tv.getMinHeight() < tv.getHeight()) {
-            tv.setMinHeight(tv.getHeight());
-            tv.setGravity((tv.getGravity() & ~android.view.Gravity.VERTICAL_GRAVITY_MASK) | android.view.Gravity.CENTER_VERTICAL);
-        }
+        lockHeight(tv, b);
         CharSequence t = tv.getText();
         android.text.TextPaint paint = new android.text.TextPaint(tv.getPaint());
         paint.setTextSize(b);

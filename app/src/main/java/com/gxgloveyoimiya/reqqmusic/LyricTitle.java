@@ -32,6 +32,7 @@ final class LyricTitle {
             @Override protected void beforeHookedMethod(MethodHookParam p) { p.setResult(Boolean.TRUE); }
         });
         Log.i(Hook.TAG, "控件歌词：已挂钩 " + c.getName() + "." + gate.getName());
+        ControlTiming.init(cl);
         // 歌词占了歌名一栏后，“歌名-歌手”挤在下面一行：去掉括号里的翻译和读音，留下 (TV size)、(Live) 这类说明
         de.robv.android.xposed.XposedHelpers.findAndHookMethod("android.media.session.MediaSession", null, "setMetadata", android.media.MediaMetadata.class, new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam p) {
@@ -39,6 +40,14 @@ final class LyricTitle {
                     android.media.MediaMetadata md = (android.media.MediaMetadata) p.args[0];
                     if (md == null) return;
                     String artist = md.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST);
+                    String name = ControlTiming.curName, singer = ControlTiming.curSinger;
+                    if (artist != null && name != null && singer != null && artist.equals(name + "-" + singer)) {
+                        // QQ音乐 写的“歌名-歌手”：分隔符换成“ · ”，并记下歌名长度，系统界面里把两部分区分开显示
+                        String a = trimNotes(name), b = trimNotes(singer);
+                        md = ControlRuby.withExtra(md, android.media.MediaMetadata.METADATA_KEY_ARTIST, a + SEP + b);
+                        p.args[0] = ControlRuby.withExtra(md, ControlRuby.KEY_SONG_LEN, String.valueOf(a.length()));
+                        return;
+                    }
                     String cut = trimNotes(artist);
                     if (cut != null && !cut.equals(artist)) p.args[0] = ControlRuby.withExtra(md, android.media.MediaMetadata.METADATA_KEY_ARTIST, cut);
                 } catch (Throwable t) {
@@ -47,6 +56,9 @@ final class LyricTitle {
             }
         });
     }
+
+    /** 歌词占了歌名一栏时，下面一行歌名和歌手之间的分隔符 */
+    static final String SEP = " · ";
 
     /** 括号里是这些词就算说明，保留 */
     private static final java.util.regex.Pattern NOTE = java.util.regex.Pattern.compile(

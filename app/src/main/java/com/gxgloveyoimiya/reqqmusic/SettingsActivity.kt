@@ -164,6 +164,7 @@ class SettingsActivity : LocalizedActivity() {
         const val KEY_LYRIC_TITLE = "lyric_title"
         const val KEY_LYRIC_TITLE_RUBY = "lyric_title_ruby"
         const val KEY_LYRIC_TITLE_SPLIT = "lyric_title_split"
+        const val KEY_LYRIC_TITLE_ANIM = "lyric_title_anim"
         const val KEY_CHORUS_CUSTOM = "chorus_custom"
         const val KEY_CHORUS_COLOR = "chorus_color"
         /** 自定义副歌标记的默认颜色：半透明灰（AARRGGBB），设置页和 Hook 共用 */
@@ -227,12 +228,14 @@ private val FEATURES = listOf(
     SettingsActivity.KEY_LYRIC_TITLE to false,
     SettingsActivity.KEY_LYRIC_TITLE_RUBY to false,
     SettingsActivity.KEY_LYRIC_TITLE_SPLIT to false,
+    SettingsActivity.KEY_LYRIC_TITLE_ANIM to false,
 )
 
 private fun countEnabled(prefs: SharedPreferences): Int {
     val lyricTitleOn = prefs.getBoolean(SettingsActivity.KEY_LYRIC_TITLE, false)
     return FEATURES.count { (k, d) ->
-        if ((k == SettingsActivity.KEY_LYRIC_TITLE_RUBY || k == SettingsActivity.KEY_LYRIC_TITLE_SPLIT) && !lyricTitleOn) false
+        if ((k == SettingsActivity.KEY_LYRIC_TITLE_RUBY || k == SettingsActivity.KEY_LYRIC_TITLE_SPLIT
+                    || k == SettingsActivity.KEY_LYRIC_TITLE_ANIM) && !lyricTitleOn) false
         else prefs.getBoolean(k, d)
     }
 }
@@ -564,12 +567,14 @@ private fun FeaturesPage(title: String, prefs: SharedPreferences, enabledCount: 
                         onChange()
                     },
                 )
-                // 只有开启“在播放控件中显示歌词”时，才显示它的两个附属开关
+                // 只有开启“在播放控件中显示歌词”时，才显示它的附属开关
                 if (lyricTitle) {
                     PrefSwitch(prefs, SettingsActivity.KEY_LYRIC_TITLE_RUBY, false, MiuixIcons.Regular.Edit,
                         R.string.pref_lyric_title_ruby, R.string.pref_lyric_title_ruby_summary, onChange)
                     PrefSwitch(prefs, SettingsActivity.KEY_LYRIC_TITLE_SPLIT, false, MiuixIcons.Regular.HorizontalSplit,
                         R.string.pref_lyric_title_split, R.string.pref_lyric_title_split_summary, onChange)
+                    PrefSwitch(prefs, SettingsActivity.KEY_LYRIC_TITLE_ANIM, false, MiuixIcons.Regular.Layers,
+                        R.string.pref_lyric_title_anim, R.string.pref_lyric_title_anim_summary, onChange)
                 }
             }
         }
