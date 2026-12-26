@@ -265,6 +265,34 @@ public final class Furigana {
         }
     }
 
+    /**
+     * 词典文件也从一直开着的模块 APK 里读（默认是按类加载器找，模块更新后旧 APK 被删，
+     * 词典空闲释放后再加载就会找不到）。字段按类型找，混淆后也对得上；失败就保留默认做法。
+     */
+    private static void pinResolver(Tokenizer.Builder b) {
+        try {
+            for (Class<?> c = b.getClass(); c != null; c = c.getSuperclass()) {
+                for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                    if (f.getType() != com.atilika.kuromoji.util.ResourceResolver.class) continue;
+                    f.setAccessible(true);
+                    final String dir = "com/atilika/kuromoji/unidic/";
+                    final com.atilika.kuromoji.util.ResourceResolver orig = (com.atilika.kuromoji.util.ResourceResolver) f.get(b);
+                    f.set(b, (com.atilika.kuromoji.util.ResourceResolver) name -> {
+                        try {
+                            return open(dir + name);
+                        } catch (java.io.IOException e) {
+                            if (orig != null) return orig.resolve(name);
+                            throw e;
+                        }
+                    });
+                    return;
+                }
+            }
+        } catch (Throwable t) {
+            android.util.Log.w(Hook.TAG, "词典改从模块 APK 读取失败: " + t);
+        }
+    }
+
     public static Tokenizer tokenizer() {
         Tokenizer t = tokenizer;
         if (t == null) {
@@ -273,6 +301,7 @@ public final class Furigana {
                 if (t == null) {
                     // 不能用子类：loadDictionaries 按 getClass() 所在的包找词典
                     Tokenizer.Builder b = new Tokenizer.Builder();
+                    pinResolver(b);
                     tokenizer = t = b.build();
                 }
             }
