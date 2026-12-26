@@ -1506,7 +1506,7 @@ final class ControlRuby {
                         if (fitUi) fit(tv, mm != null && mm.containsKey(KEY_FIT)
                                 && sameText(tv, mm.getString(MediaMetadata.METADATA_KEY_TITLE)));
                         if (rubyUi) update(tv, mm);
-                        if (animUi) animate(tv, lyric);
+                        if (animUi) animate(tv, lyric, lyric ? mm.getString(MediaMetadata.METADATA_KEY_ARTIST) : null);
                         TextView artist = null;
                         try {
                             artist = (TextView) XposedHelpers.getObjectField(holder, "artistText");
@@ -1514,7 +1514,7 @@ final class ControlRuby {
                         }
                         if (artist != null) {
                             if (lyric) styleArtist(artist, mm);
-                            // 下面一行“歌名 · 歌手”放不下也缩小字号，还放不下就在原来的高度里排成两行（只在 QQ音乐 显示歌词时）
+                            // 下面一行“歌名 · 歌手”放不下也稍微缩小字号（只在 QQ音乐 显示歌词时）
                             if (fitUi) fitArtist(artist, lyric || (mm != null && mm.containsKey(KEY_FIT)));
                         }
                     } catch (Throwable t) {
@@ -1556,7 +1556,6 @@ final class ControlRuby {
         }
         final float b = base;
         if (!ours) {
-            oneLine(tv);
             if (tv.getTextSize() != b) tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, b);
             return;
         }
@@ -1573,18 +1572,9 @@ final class ControlRuby {
         });
     }
 
-    /** 歌手一栏改成两行前的原始设置，恢复成一行时用 */
-    private static final class OneLine {
-        int maxLines, maxHeight;
-        boolean hScroll, pad;
-        float mult, extra;
-        android.text.TextUtils.TruncateAt ellipsize;
-    }
+    /** 下面一行本来字就小：最多缩到原字号的 85%，还放不下就照旧用省略号 */
+    private static final float MIN_FIT_ARTIST = 0.85f;
 
-    private static final Map<TextView, OneLine> twoLine = new java.util.WeakHashMap<>();
-    private static String lastTwoLineLog;
-
-    /** 一行缩到最小字号还放不下时，在控件原来的高度里排成两行（字号按两行刚好放下算），其它控件位置不动 */
     private static boolean applyArtistFit(TextView tv, float b) {
         float avail = tv.getWidth() - tv.getCompoundPaddingLeft() - tv.getCompoundPaddingRight();
         if (avail <= 0) return false;
@@ -1594,60 +1584,9 @@ final class ControlRuby {
         android.text.TextPaint paint = new android.text.TextPaint(tv.getPaint());
         paint.setTextSize(b);
         float need = android.text.Layout.getDesiredWidth(t, paint);
-        float scale = need <= avail ? 1f : avail / need * 0.98f;
-        if (scale >= MIN_FIT) {
-            oneLine(tv);
-            setSize(tv, b * scale, scale, t);
-            return true;
-        }
-        int h = tv.getMinHeight() - tv.getCompoundPaddingTop() - tv.getCompoundPaddingBottom();
-        if (h <= 0) return true;
-        // 从一行的最小字号往下找，直到两行的总高度放得进原来的高度（最小到原字号的 45%）
-        float mult = 0.92f;
-        float s = b * MIN_FIT;
-        android.text.StaticLayout l = null;
-        for (; s >= b * 0.45f; s -= b * 0.02f) {
-            paint.setTextSize(s);
-            l = android.text.StaticLayout.Builder.obtain(t, 0, t.length(), paint, (int) avail)
-                    .setMaxLines(2).setEllipsize(android.text.TextUtils.TruncateAt.END)
-                    .setLineSpacing(0f, mult).setIncludePad(false).build();
-            if (l.getHeight() <= h) break;
-        }
-        if (!twoLine.containsKey(tv)) {
-            OneLine o = new OneLine();
-            o.maxLines = tv.getMaxLines();
-            o.maxHeight = tv.getMaxHeight();
-            o.hScroll = tv.isHorizontallyScrollable();
-            o.pad = tv.getIncludeFontPadding();
-            o.mult = tv.getLineSpacingMultiplier();
-            o.extra = tv.getLineSpacingExtra();
-            o.ellipsize = tv.getEllipsize();
-            twoLine.put(tv, o);
-            tv.setHorizontallyScrolling(false);
-            tv.setMaxLines(2);
-            tv.setIncludeFontPadding(false);
-            tv.setLineSpacing(0f, mult);
-            tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        }
-        if (!t.toString().equals(lastTwoLineLog)) {
-            lastTwoLineLog = t.toString();
-            Log.i(Hook.TAG, "控件歌词：歌手一栏排成两行，字号 " + Math.round(s / b * 100) + "%（" + t + "）"
-                    + (l != null && l.getEllipsisCount(l.getLineCount() - 1) > 0 ? "，仍有省略" : ""));
-        }
-        setSize(tv, s, s / b, t);
+        float scale = need <= avail ? 1f : Math.max(MIN_FIT_ARTIST, avail / need * 0.98f);
+        setSize(tv, b * scale, scale, t);
         return true;
-    }
-
-    /** 恢复成原来的一行 */
-    private static void oneLine(TextView tv) {
-        OneLine o = twoLine.remove(tv);
-        if (o == null) return;
-        tv.setHorizontallyScrolling(o.hScroll);
-        if (o.maxLines > 0) tv.setMaxLines(o.maxLines);
-        else tv.setMaxHeight(o.maxHeight > 0 ? o.maxHeight : Integer.MAX_VALUE);
-        tv.setIncludeFontPadding(o.pad);
-        tv.setLineSpacing(o.extra, o.mult);
-        tv.setEllipsize(o.ellipsize);
     }
 
     private static void setSize(TextView tv, float target, float scale, CharSequence t) {
@@ -1657,17 +1596,17 @@ final class ControlRuby {
 
     /** 第一次在原字号下排好版时，记下高度并锁住；文字竖直居中 */
     private static void lockHeight(TextView tv, float b) {
-        if (tv.getTextSize() == b && !twoLine.containsKey(tv) && tv.getHeight() > 0 && tv.getMinHeight() < tv.getHeight()) {
+        if (tv.getTextSize() == b && tv.getHeight() > 0 && tv.getMinHeight() < tv.getHeight()) {
             tv.setMinHeight(tv.getHeight());
             tv.setGravity((tv.getGravity() & ~android.view.Gravity.VERTICAL_GRAVITY_MASK) | android.view.Gravity.CENTER_VERTICAL);
         }
     }
 
-    /** “歌名 · 歌手”：歌名稍粗，歌手稍淡，一眼分得开（只改这个控件里的显示，不改媒体信息） */
+    /** “歌名 · 歌手”：歌名粗、歌手细，一眼分得开（只改这个控件里的显示，不改媒体信息） */
     private static void styleArtist(TextView tv, MediaMetadata m) {
         CharSequence t = tv.getText();
         if (t == null || t.length() == 0) return;
-        if (t instanceof android.text.Spanned && ((android.text.Spanned) t).getSpans(0, t.length(), Dim.class).length > 0) return;
+        if (t instanceof android.text.Spanned && ((android.text.Spanned) t).getSpans(0, t.length(), Styled.class).length > 0) return;
         int len;
         try {
             len = Integer.parseInt(m.getString(KEY_SONG_LEN));
@@ -1679,39 +1618,48 @@ final class ControlRuby {
         android.text.SpannableString sp = new android.text.SpannableString(s);
         if (android.os.Build.VERSION.SDK_INT >= 28) {
             android.graphics.Typeface tf = tv.getTypeface() != null ? tv.getTypeface() : android.graphics.Typeface.DEFAULT;
-            int w = Math.min(1000, Math.max(tf.getWeight(), 400) + 150);
-            sp.setSpan(new android.text.style.TypefaceSpan(android.graphics.Typeface.create(tf, w, false)), 0, len, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            // 卡片里这一行本来是粗体：歌名保持原样，歌手改成常规粗细（原本就不粗时，歌名加粗）
+            int w = tf.getWeight();
+            if (w >= 600) sp.setSpan(new android.text.style.TypefaceSpan(android.graphics.Typeface.create(tf, 400, false)), len, s.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            else sp.setSpan(new android.text.style.TypefaceSpan(android.graphics.Typeface.create(tf, 700, false)), 0, len, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
-        sp.setSpan(new Dim(), len, s.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sp.setSpan(new Styled(), 0, s.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         tv.setText(sp);
+        if (!s.equals(lastStyleLog)) {
+            lastStyleLog = s;
+            Log.i(Hook.TAG, "控件歌词：歌手一栏分开显示（" + s + "，字体粗细 " + (tv.getTypeface() == null ? "?" : tv.getTypeface().getWeight()) + "）");
+        }
     }
 
-    /** 把文字颜色的透明度乘上 0.7（跟随卡片当前的取色，不写死颜色） */
-    static final class Dim extends android.text.style.CharacterStyle implements android.text.style.UpdateAppearance {
+    private static String lastStyleLog;
+
+    /** 标记：这段文字已经分开排过版（不改任何外观） */
+    static final class Styled extends android.text.style.CharacterStyle {
         @Override
         public void updateDrawState(android.text.TextPaint tp) {
-            tp.setAlpha(Math.round(tp.getAlpha() * 0.7f));
         }
     }
 
     /** 歌名控件 → 上一次显示的那句；换成新的一句时淡入并轻轻上移 */
-    private static final Map<TextView, String> lastTitle = new java.util.WeakHashMap<>();
+    private static final Map<TextView, String> lastTitle = new java.util.WeakHashMap<>(), lastSong = new java.util.WeakHashMap<>();
 
-    private static void animate(TextView tv, boolean lyric) {
+    private static void animate(TextView tv, boolean lyric, String song) {
         if (tv == null) return;
         String s = String.valueOf(tv.getText());
         String old = lastTitle.put(tv, s);
-        if (!lyric || old == null || old.equals(s) || !tv.isShown()) return;
+        String oldSong = lastSong.put(tv, song);
+        // 只在同一首歌里一句换下一句时动；切歌、暂停回到歌名时直接换，不弹
+        if (!lyric || song == null || !song.equals(oldSong) || old == null || old.equals(s) || !tv.isShown()) return;
         float alpha = tv.getAlpha();
         if (alpha < 1f && tv.getTag(ANIM_TAG) == null) return; // 系统界面自己在调透明度（展开、收起），不插手
         tv.animate().cancel();
-        float dy = tv.getResources().getDisplayMetrics().density * 5f;
+        float dy = tv.getResources().getDisplayMetrics().density * 2f;
         tv.setTag(ANIM_TAG, Boolean.TRUE);
-        tv.setAlpha(0f);
+        tv.setAlpha(0.4f);
         tv.setTranslationY(dy);
         android.view.ViewParent parent = tv.getParent();
-        tv.animate().alpha(1f).translationY(0f).setDuration(240)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+        tv.animate().alpha(1f).translationY(0f).setDuration(200)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
                 .setUpdateListener(a -> {
                     RubyLayer l = parent instanceof android.view.ViewGroup ? layers.get(parent) : null;
                     if (l != null) l.invalidateSelf();

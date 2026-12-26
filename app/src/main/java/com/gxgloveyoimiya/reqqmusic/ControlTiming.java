@@ -96,6 +96,10 @@ final class ControlTiming {
                     ctrl = p.thisObject;
                     startWatch();
                     try {
+                        Log.i(Hook.TAG, "控件歌词：显示第 " + fIdx.getInt(p.thisObject) + " 句（进度 " + now() + "ms，" + p.args[0] + "）");
+                    } catch (Throwable ignored) {
+                    }
+                    try {
                         fixIndex(p.thisObject);
                     } catch (Throwable t) {
                         Log.w(Hook.TAG, "控件歌词：核对歌词进度失败 " + t);
@@ -135,6 +139,7 @@ final class ControlTiming {
         fixFrom = i;
         fixTime = t;
         int at = indexAt(list, now, false);
+        Log.i(Hook.TAG, "控件歌词：句子下标 " + i + " → " + (at < 0 ? 0 : at) + "（进度 " + now + "ms）");
         fIdx.setInt(c, at < 0 ? 0 : at);
     }
 
@@ -167,6 +172,7 @@ final class ControlTiming {
             pick = shownSentence; // 歌词对象暂时拿不到（例如正在重新加载）：接着显示上一句
         }
         if (pick == null) return; // 没有歌词的歌、歌词还没加载：照旧显示歌名
+        Log.i(Hook.TAG, "控件歌词：歌名一栏改显示歌词“" + fText.get(pick) + "”（进度 " + now() + "ms，" + (list == null ? "上一句" : "第 " + list.indexOf(pick) + " 句") + "）");
         p.args[6] = pick;
         if (p.args[7] == null && k != null) p.args[7] = k;
         remember(key, pick, (String) fText.get(pick));
