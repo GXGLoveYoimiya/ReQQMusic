@@ -84,7 +84,7 @@
     <string name="pref_chorus_custom_summary">Shows the chorus marker in the selected color</string>
     <string name="pref_chorus_color">Marker color</string>
     <string name="pref_lyric_title">Show lyrics in media controls</string>
-    <string name="pref_lyric_title_summary">Shows lyrics line by line in the media controls on the notification shade and lock screen, even without Bluetooth, using QQ Music\'s built-in Bluetooth lyrics. While on, the artist line shows \"Title-Artist\"</string>
+    <string name="pref_lyric_title_summary">Shows lyrics line by line in the media controls on the notification shade and lock screen, even without Bluetooth, using QQ Music\'s built-in Bluetooth lyrics. While on, the artist line shows \"Title · Artist\"</string>
     <string name="pref_lyric_title_ruby">Add furigana to lyrics in media controls</string>
     <string name="pref_lyric_title_ruby_summary">Shows furigana above the lyrics in the media controls on the notification shade and lock screen. Requires \"Show lyrics in media controls\", and System UI must be selected in the module\'s LSPosed scope. Changes take effect after restarting the phone</string>
     <string name="pref_lyric_title_split">Split long lines in media controls</string>

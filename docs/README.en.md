@@ -21,9 +21,10 @@ An LSPosed module that improves Japanese lyric furigana, local song matching and
 
 ### Media controls
 
-- **Show lyrics in media controls**: Shows lyrics line by line in the media controls on the notification shade and lock screen, even without Bluetooth, using QQ Music's built-in Bluetooth lyrics. While on, the artist line shows "Title-Artist".
+- **Show lyrics in media controls**: Shows lyrics line by line in the media controls on the notification shade and lock screen, even without Bluetooth, using QQ Music's built-in Bluetooth lyrics. While on, the artist line shows "Title · Artist".
 - **Add furigana to lyrics in media controls**: Shows furigana above the lyrics in the media controls on the notification shade and lock screen. System UI must be selected in the module's LSPosed scope; changes take effect after restarting the phone.
 - **Split long lines in media controls**: Splits long Japanese, English and Chinese lines into shorter parts and shows them one after another in the media controls, following the original timing. Chinese lines are split at spaces, punctuation or pauses in the singing; lines that can't be split are shown in a smaller size (this part needs System UI in the scope and a phone restart).
+- **Animate line changes in media controls**: Scrolls the next line up into place when the lyric in the media controls changes. Needs System UI in the scope and a phone restart.
 
 ### Player
 
@@ -59,7 +60,7 @@ An LSPosed module that improves Japanese lyric furigana, local song matching and
 ## Installation
 
 1. Download the APK from [Releases](https://github.com/GXGLoveYoimiya/ReQQMusic/releases) and install it.
-2. Enable the module in LSPosed. The scope is set automatically: QQ Music (`com.tencent.qqmusic`) is used by all features; System UI (`com.android.systemui`) is used by "Add furigana to lyrics in media controls" and by the smaller text size in "Split long lines in media controls". Restart the phone after selecting or clearing System UI.
+2. Enable the module in LSPosed. The scope is set automatically: QQ Music (`com.tencent.qqmusic`) is used by all features; System UI (`com.android.systemui`) is used by "Add furigana to lyrics in media controls" by the smaller text size in "Split long lines in media controls", and by "Animate line changes in media controls". Restart the phone after selecting or clearing System UI.
 3. Force-stop QQ Music and open it again.
 
 The settings screen opens from the home-screen icon or from the module list in LSPosed. It lets you toggle features on or off, check for updates, restart QQ Music with one tap, and change the display language.

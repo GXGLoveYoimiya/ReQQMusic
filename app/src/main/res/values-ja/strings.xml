@@ -84,7 +84,7 @@
     <string name="pref_chorus_custom_summary">指定した色でサビの目印を表示します</string>
     <string name="pref_chorus_color">目印の色</string>
     <string name="pref_lyric_title">再生コントロールに歌詞を表示</string>
-    <string name="pref_lyric_title_summary">Bluetooth に接続していなくても、通知パネルとロック画面の再生コントロールに歌詞を 1 行ずつ表示します。QQ音楽 の Bluetooth 歌詞機能を使用します。オンの間、アーティスト欄は「曲名-アーティスト」と表示されます</string>
+    <string name="pref_lyric_title_summary">Bluetooth に接続していなくても、通知パネルとロック画面の再生コントロールに歌詞を 1 行ずつ表示します。QQ音楽 の Bluetooth 歌詞機能を使用します。オンの間、アーティスト欄は「曲名 · アーティスト」と表示されます</string>
     <string name="pref_lyric_title_ruby">再生コントロールの歌詞にふりがなを付ける</string>
     <string name="pref_lyric_title_ruby_summary">通知パネルとロック画面の再生コントロールに表示される歌詞の上にふりがなを表示します。「再生コントロールに歌詞を表示」をオンにし、LSPosed でモジュールのスコープに「システム UI」を追加する必要があります。変更は端末の再起動後に反映されます</string>
     <string name="pref_lyric_title_split">再生コントロールの長い歌詞を分割</string>

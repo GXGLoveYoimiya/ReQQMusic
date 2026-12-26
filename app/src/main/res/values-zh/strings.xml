@@ -84,7 +84,7 @@
     <string name="pref_chorus_custom_summary">使用指定颜色显示副歌标记</string>
     <string name="pref_chorus_color">标记颜色</string>
     <string name="pref_lyric_title">在播放控件中显示歌词</string>
-    <string name="pref_lyric_title_summary">不连接蓝牙时，也在通知栏和锁屏的播放控件中逐句显示歌词，使用 QQ音乐 自带的蓝牙歌词。开启后，歌手一栏显示为“歌名-歌手”</string>
+    <string name="pref_lyric_title_summary">不连接蓝牙时，也在通知栏和锁屏的播放控件中逐句显示歌词，使用 QQ音乐 自带的蓝牙歌词。开启后，歌手一栏显示为“歌名 · 歌手”</string>
     <string name="pref_lyric_title_ruby">为播放控件中的歌词注音</string>
     <string name="pref_lyric_title_ruby_summary">在通知栏和锁屏播放控件中的歌词上方显示注音。需同时开启“在播放控件中显示歌词”，并在 LSPosed 中为模块勾选“系统界面”。更改后需重启手机才会生效</string>
     <string name="pref_lyric_title_split">拆分播放控件中的长句</string>
