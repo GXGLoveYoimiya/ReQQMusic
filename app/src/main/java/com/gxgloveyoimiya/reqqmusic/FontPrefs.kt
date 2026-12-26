@@ -63,7 +63,8 @@ import java.util.Locale
 private data class FontItem(val spec: String, val name: String, val langs: List<Int>, val preview: Typeface?, val imported: Boolean)
 
 /** 各语言的检查字（有这个字形 = 支持这种语言），顺序同 Fonts 的常量（默认那项不查） */
-private val PROBE = arrayOf("", "あ", "这", "這", "A", "한")
+// 日文要有日文写法的常用汉字（简体、繁体字体常缺这些），中文各取几个简繁不同的常用字
+private val PROBE = arrayOf("", "あア終円駅広気", "这们说时国", "這們說時國", "Aa", "한국어")
 private val LANG_NAMES = intArrayOf(
     R.string.font_lang_default, R.string.font_lang_ja, R.string.font_lang_zh_hans,
     R.string.font_lang_zh_hant, R.string.font_lang_latin, R.string.font_lang_ko,

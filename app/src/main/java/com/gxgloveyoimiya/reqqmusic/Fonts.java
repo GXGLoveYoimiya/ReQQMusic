@@ -115,6 +115,68 @@ final class Fonts {
         }
     }
 
+    /**
+     * 几个字体串成一组：前面的字体里没有的字，依次到后面的字体里找，都没有才用系统字体。
+     * 歌词用“这种语言的字体 → 默认歌词字体”，免得缺字的地方直接跳回系统字体。
+     */
+    static Typeface loadChain(String[] specs, int weight, boolean italic) {
+        java.util.LinkedHashSet<String> list = new java.util.LinkedHashSet<>();
+        for (String sp : specs) if (sp != null && !sp.isEmpty()) list.add(sp);
+        if (list.isEmpty()) return null;
+        if (list.size() == 1) return load(list.iterator().next(), weight, italic);
+        weight = Math.max(100, Math.min(900, Math.round(weight / 100f) * 100));
+        String key = String.join("\n", list) + "|" + weight + "|" + italic;
+        synchronized (cache) {
+            if (cache.containsKey(key)) return cache.get(key);
+            Typeface t = null;
+            try {
+                Typeface.CustomFallbackBuilder b = null;
+                for (String sp : list) {
+                    android.graphics.fonts.Font f = font(sp, weight);
+                    if (f == null) continue;
+                    android.graphics.fonts.FontFamily fam = new android.graphics.fonts.FontFamily.Builder(f).build();
+                    if (b == null) b = new Typeface.CustomFallbackBuilder(fam);
+                    else b.addCustomFallback(fam);
+                }
+                if (b != null) {
+                    b.setSystemFallback("sans-serif");
+                    b.setStyle(new android.graphics.fonts.FontStyle(weight, italic
+                            ? android.graphics.fonts.FontStyle.FONT_SLANT_ITALIC : android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT));
+                    t = b.build();
+                }
+            } catch (Throwable e) {
+                Log.w(Hook.TAG, "加载字体组失败: " + e);
+            }
+            if (t == null) t = load(list.iterator().next(), weight, italic);
+            cache.put(key, t);
+            return t;
+        }
+    }
+
+    /** 单个字体文件（可变字体设好字重轴）；调用方已持有 cache 锁 */
+    private static android.graphics.fonts.Font font(String spec, int weight) {
+        try {
+            File f = file(spec);
+            if (f == null || !f.canRead()) return null;
+            int idx = ttcIndex(spec);
+            Boolean axis = axisCache.get(spec);
+            if (axis == null) {
+                FontFile ff = FontFile.read(f, idx, null);
+                axisCache.put(spec, axis = ff != null && ff.weightAxis);
+            }
+            android.graphics.fonts.Font.Builder b = new android.graphics.fonts.Font.Builder(f).setTtcIndex(idx);
+            if (axis) b.setFontVariationSettings("'wght' " + weight).setWeight(weight);
+            return b.build();
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /** 某种语言的歌词字体组：这种语言的字体在前，默认歌词字体在后 */
+    static Typeface lyricTypeface(int lang, int weight, boolean italic) {
+        return loadChain(new String[]{lang > 0 && lang < LANGS ? lyric[lang] : null, lyric[DEFAULT]}, weight, italic);
+    }
+
     // ---------------------------------------------------------------- 语言
 
     private static Object hantToHans;
@@ -296,7 +358,7 @@ final class Fonts {
         Typeface base = qqTypeface.get(p);
         int w = base == null ? 400 : base.getWeight();
         boolean it = base != null && base.isItalic();
-        Typeface t = load(lyricSpec(lang), w, it);
+        Typeface t = lyricTypeface(lang, w, it);
         if (t == null) t = base;
         else if (t != base) origOf.put(t, base);
         if (p.getTypeface() == t) return;
@@ -474,8 +536,9 @@ final class Fonts {
         Typeface want = null;
         if (qq && ctrlOn) {
             int lang = detect(tv.getText(), jaHint);
-            String spec = ctrlSpec == null || ctrlSpec.isEmpty() ? lyricSpec(lang) : ctrlSpec;
-            want = load(spec, orig == null ? 400 : orig.getWeight(), orig != null && orig.isItalic());
+            int w = orig == null ? 400 : orig.getWeight();
+            boolean it = orig != null && orig.isItalic();
+            want = ctrlSpec == null || ctrlSpec.isEmpty() ? lyricTypeface(lang, w, it) : load(ctrlSpec, w, it);
         }
         if (want == null) want = orig;
         viewSet.put(tv, want);
