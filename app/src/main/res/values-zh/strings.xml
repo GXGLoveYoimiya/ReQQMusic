@@ -155,7 +155,7 @@
     <string name="match_rematch">重新自动匹配 ›</string>
     <string name="match_rematch_started">已交给模块重新匹配</string>
     <string name="pref_ruby_fix">注音纠错</string>
-    <string name="pref_ruby_fix_summary">在播放页长按一句歌词时弹出菜单，可选择“修改注音”或“歌词海报”。修改注音时点选一个或几个相邻的汉字并输入正确读音。修改保存在本机，歌词页和播放控件都按修改后的读音显示。需同时开启“日文歌词注音”</string>
+    <string name="pref_ruby_fix_summary">在播放页长按一句歌词，在弹出的菜单中选择“修改注音”，然后点选一个或几个相邻的汉字并输入正确读音。修改保存在本机，歌词页和播放控件都按修改后的读音显示。需同时开启“日文歌词注音”</string>
     <string name="rubyfix_menu_fix">修改注音</string>
     <string name="rubyfix_menu_poster">歌词海报</string>
     <string name="rubyfix_menu_more">更多歌词功能</string>

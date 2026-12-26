@@ -155,7 +155,7 @@
     <string name="match_rematch">Re-match automatically ›</string>
     <string name="match_rematch_started">Re-matching with the module</string>
     <string name="pref_ruby_fix">Correct furigana</string>
-    <string name="pref_ruby_fix_summary">Shows a menu when you long-press a line on the playback page, with \"Fix furigana\" and \"歌词海报\". To fix a reading, tap one or more adjacent kanji and enter the correct reading. Corrections are saved on this phone and used in the lyrics and the media controls. Requires \"Furigana for Japanese lyrics\"</string>
+    <string name="pref_ruby_fix_summary">Long-press a line on the playback page and choose \"Fix furigana\" from the menu. Tap one or more adjacent kanji and enter the correct reading. Corrections are saved on this phone and used in the lyrics and the media controls. Requires \"Furigana for Japanese lyrics\"</string>
     <string name="rubyfix_menu_fix">Fix furigana</string>
     <string name="rubyfix_menu_poster">歌词海报</string>
     <string name="rubyfix_menu_more">More lyric options</string>

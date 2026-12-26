@@ -155,7 +155,7 @@
     <string name="match_rematch">自動で再マッチング ›</string>
     <string name="match_rematch_started">モジュールで再マッチングしています</string>
     <string name="pref_ruby_fix">ふりがなの修正</string>
-    <string name="pref_ruby_fix_summary">再生画面で歌詞の行を長押しすると、「ふりがなを修正」と「歌词海报」を選べるメニューを表示します。ふりがなを修正するときは、隣り合う漢字を 1 文字以上タップして正しい読みを入力します。修正はこの端末に保存され、歌詞画面とメディアコントロールに反映されます。「日本語歌詞のふりがな」をオンにする必要があります</string>
+    <string name="pref_ruby_fix_summary">再生画面で歌詞の行を長押しし、メニューから「ふりがなを修正」を選びます。隣り合う漢字を 1 文字以上タップして正しい読みを入力します。修正はこの端末に保存され、歌詞画面とメディアコントロールに反映されます。「日本語歌詞のふりがな」をオンにする必要があります</string>
     <string name="rubyfix_menu_fix">ふりがなを修正</string>
     <string name="rubyfix_menu_poster">歌词海报</string>
     <string name="rubyfix_menu_more">その他の歌詞機能</string>
