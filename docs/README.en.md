@@ -18,6 +18,9 @@ An LSPosed module that improves Japanese lyric furigana, local song matching and
 - Artist names (singers, voice actors, composers, bands) are read from a built-in list. Names not on the list are looked up online and cached.
 - Numbers are read by value, with the sound changes a following counter causes (１００回 *hyakkai*, ４月 *shigatsu*, 1人 *hitori*).
 - Chinese lyrics, Chinese translations and Chinese credit lines are left alone.
+- **Correct furigana**: Long-press a line on the playback page and choose "Fix furigana" from the menu, then tap one or more adjacent kanji and enter the correct reading. Corrections are saved on the phone and used in the lyrics view and the media controls.
+- **Add furigana to song titles in the player**: Shows readings above the kanji in Japanese song titles and artist names on the cover and lyrics pages. Chinese parts of a title (such as a translated title in brackets) are left alone.
+- The furigana for each song is saved on the phone and reused the next time the song plays, so it doesn't have to be worked out again. It is recalculated after a module update or a reading correction.
 
 ### Media controls
 
@@ -29,6 +32,13 @@ An LSPosed module that improves Japanese lyric furigana, local song matching and
 ### Player
 
 - **Enhanced chorus marker**: Shows the chorus marker on the player progress bar in a clear color (semi-transparent gray by default), aligned to where the chorus starts, so it stays visible on every theme. You can also set a custom color and transparency (via color picker or by entering a color code).
+
+### Fonts
+
+- **Change the QQ Music app font**: Uses the chosen font for text throughout QQ Music.
+- **Change the lyrics font**: Uses the chosen font for lyrics in QQ Music, and for the song title, artist and "制作团队" button on the playback page. Fonts can be set per language (Japanese, Simplified Chinese, Traditional Chinese, English and other Latin-script languages, Korean). A whole song uses one set of fonts, and translations use the font for their own language. You can also long-press a line on the playback page and choose "Lyrics font" to switch fonts from a list; the list only shows fonts that cover the song's language.
+- **Change the media controls font**: Uses the chosen font for the lyrics, title and artist in the media controls on the notification shade and lock screen. Applies to QQ Music's media controls only. Needs System UI in the scope and a phone restart.
+- Fonts can be picked from the system fonts installed on the phone (including theme store fonts), or imported from .ttf / .otf files.
 
 ### Local files
 
