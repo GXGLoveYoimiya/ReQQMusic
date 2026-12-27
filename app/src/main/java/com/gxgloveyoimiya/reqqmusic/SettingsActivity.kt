@@ -649,7 +649,8 @@ private fun FeaturesPage(title: String, prefs: SharedPreferences, enabledCount: 
             Spacer(Modifier.height(12.dp))
             Group {
                 FEATURE_GROUPS.forEachIndexed { i, g ->
-                    val n = countGroup(prefs, g)
+                    // 在列表项里读计数状态：从二级页回来时这里才会重新数（只在外层读，列表项不会重画）
+                    val n = enabledCount.intValue.let { countGroup(prefs, g) }
                     ArrowPreference(
                         title = stringResource(g.title),
                         summary = stringResource(g.summary),
