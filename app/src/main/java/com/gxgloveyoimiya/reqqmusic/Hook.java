@@ -248,6 +248,10 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     int sx = v.getScrollX(), sy = v.getScrollY();
                     // 图层和裁剪用同一组整数边界：小数边界时图层会取整，多出的一条像素会不经遮罩直接画出来
                     int top = (int) Math.ceil(sy - room - wide), bottom = (int) Math.floor(sy + h + wide);
+                    // 上沿不超过上面那个控件（歌手名）的下沿：换句往上滑的旧句不会叠到歌手名上
+                    float lim = feedLimit(v);
+                    if (!Float.isNaN(lim)) top = Math.max(top, (int) Math.ceil(sy + lim));
+                    if (top >= bottom) return;
                     clipSave.set(c.saveLayer(sx, top, sx + v.getWidth(), bottom, null));
                     c.clipRect(sx, top, sx + v.getWidth(), bottom);
                     android.graphics.Matrix entry = c.getMatrix();
@@ -1048,6 +1052,58 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         mk.setShader(new android.graphics.LinearGradient(0, y0, 0, y3, col, pos, android.graphics.Shader.TileMode.CLAMP));
         // 遮罩画得比图层大一圈：图层边界会取整，边上残留的一条也要被擦掉
         c.drawRect(sx - 4, y0 - 4, sx + v.getWidth() + 4, y3 + 4, mk);
+        // 上面那个控件（歌手名）的下沿以上全透明，往下在它和注音顶端之间渐显
+        float lim = feedLimit(v);
+        if (!Float.isNaN(lim) && sy + lim > y0) {
+            float l0 = sy + lim, ramp = Math.max(2f, Math.min(h * 0.25f, -room - lim));
+            Paint m2 = new Paint();
+            m2.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN));
+            m2.setShader(new android.graphics.LinearGradient(0, l0, 0, l0 + ramp, 0x00FFFFFF, 0xFFFFFFFF, android.graphics.Shader.TileMode.CLAMP));
+            c.drawRect(sx - 4, y0 - 4, sx + v.getWidth() + 4, l0 + ramp, m2);
+        }
+    }
+
+    /** 每个封面歌词控件上方紧挨着的控件（歌手名那一行），第一次用时找 */
+    private static final Map<Object, java.lang.ref.WeakReference<android.view.View>> feedAbove =
+            Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    private static final int[] locA = new int[2], locB = new int[2];
+
+    /**
+     * 上方控件的下沿相对这个歌词控件顶边的位置（负数，像素）；找不到返回 NaN。
+     * 往上找几层容器，在同一层里取位于歌词上方、横向有重叠、看得见的控件里下沿最低的那个。
+     */
+    private static float feedLimit(android.view.View v) {
+        try {
+            java.lang.ref.WeakReference<android.view.View> ref = feedAbove.get(v);
+            android.view.View above = ref != null ? ref.get() : null;
+            if (above == null && ref == null) {
+                android.view.View cur = v;
+                for (int depth = 0; depth < 4 && above == null; depth++) {
+                    if (!(cur.getParent() instanceof android.view.ViewGroup)) break;
+                    android.view.ViewGroup g = (android.view.ViewGroup) cur.getParent();
+                    int best = Integer.MIN_VALUE;
+                    for (int i = 0; i < g.getChildCount(); i++) {
+                        android.view.View ch = g.getChildAt(i);
+                        if (ch == cur || ch.getVisibility() != android.view.View.VISIBLE || ch.getHeight() <= 0) continue;
+                        if (ch instanceof android.widget.Space) continue;
+                        if (ch.getBottom() > cur.getTop() + 1) continue;
+                        if (ch.getRight() <= cur.getLeft() || ch.getLeft() >= cur.getRight()) continue;
+                        if (ch.getBottom() > best) { best = ch.getBottom(); above = ch; }
+                    }
+                    cur = g;
+                }
+                feedAbove.put(v, new java.lang.ref.WeakReference<>(above));
+            }
+            if (above == null || !above.isAttachedToWindow() || above.getVisibility() != android.view.View.VISIBLE) return Float.NaN;
+            synchronized (locA) {
+                above.getLocationInWindow(locA);
+                v.getLocationInWindow(locB);
+                float lim = locA[1] + above.getHeight() - locB[1] + 1;
+                return lim < 0 ? lim : Float.NaN;
+            }
+        } catch (Throwable e) {
+            return Float.NaN;
+        }
     }
 
     /** 封面那行：把记下的注音补画进同一个图层（位置跟着歌词一起滚动，和文字一起被上下渐隐） */
