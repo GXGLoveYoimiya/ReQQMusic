@@ -172,9 +172,91 @@ final class Fonts {
         }
     }
 
-    /** 某种语言的歌词字体组：这种语言的字体在前，默认歌词字体在后 */
+    /**
+     * 某种语言的歌词字体组：这种语言的字体在前，默认歌词字体其次，再往后是其余各语言选的字体
+     * （个别字在前面的字体里没有时，先在用户选的字体里找，都没有才用系统字体）
+     */
     static Typeface lyricTypeface(int lang, int weight, boolean italic) {
-        return loadChain(new String[]{lang > 0 && lang < LANGS ? lyric[lang] : null, lyric[DEFAULT]}, weight, italic);
+        return chainFor(lang, weight, italic);
+    }
+
+    // ---------------------------------------------------------------- 按语言分段
+
+    private static final ThreadLocal<java.nio.charset.CharsetEncoder[]> ENC = ThreadLocal.withInitial(() -> {
+        java.nio.charset.CharsetEncoder[] e = new java.nio.charset.CharsetEncoder[3];
+        String[] names = {"GB2312", "Big5", "windows-31j"};
+        for (int i = 0; i < 3; i++) try { e[i] = java.nio.charset.Charset.forName(names[i]).newEncoder(); } catch (Throwable ignored) { }
+        return e;
+    });
+
+    /** 0 标点、空格、数字等（跟着前面的段）/ 1 汉字假名 / 2 韩文 / 3 拉丁字母 */
+    private static int script(int c) {
+        if ((c >= 0x3041 && c <= 0x30FF && c != 0x30FB) || (c >= 0x31F0 && c <= 0x31FF) || (c >= 0xFF66 && c <= 0xFF9F)
+                || (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0x3400 && c <= 0x4DBF) || (c >= 0xF900 && c <= 0xFAFF)
+                || (c >= 0x20000 && c <= 0x3FFFF) || c == 0x3005 || c == 0x3006) return 1;
+        if ((c >= 0xAC00 && c <= 0xD7AF) || (c >= 0x1100 && c <= 0x11FF) || (c >= 0x3130 && c <= 0x318F)) return 2;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= 0xC0 && c <= 0x24F && c != 0xD7 && c != 0xF7)) return 3;
+        return 0;
+    }
+
+    /**
+     * 一段连续的汉字假名是哪种语言：带假名＝日文；只有汉字的按字判断——
+     * 有日文才用的字（桜：不在简体常用字、繁体字里，只在日文字符集里）＝日文；有繁体字＝繁体中文；其余＝简体中文
+     */
+    static int cjkLang(CharSequence w) {
+        boolean kanji = false;
+        for (int i = 0; i < w.length(); i++) {
+            char c = w.charAt(i);
+            if ((c >= 0x3041 && c <= 0x30FF && c != 0x30FB) || (c >= 0x31F0 && c <= 0x31FF)) return JA;
+            if (Character.isIdeographic(c) || Character.isHighSurrogate(c)) kanji = true;
+        }
+        if (!kanji) return DEFAULT;
+        java.nio.charset.CharsetEncoder[] e = ENC.get();
+        if (e[0] != null && e[1] != null && e[2] != null)
+            for (int i = 0; i < w.length(); i++) {
+                char c = w.charAt(i);
+                if (c == 0x3005 || !Character.isIdeographic(c)) continue;
+                if (!e[0].canEncode(c) && !e[1].canEncode(c) && e[2].canEncode(c)) return JA;
+            }
+        return traditional(w.toString()) ? HANT : HANS;
+    }
+
+    /**
+     * 把文字按语言分段，每段 {起点, 终点, 语言}：标点、空格、数字跟着前面那段（开头的跟着后面那段），相邻同语言的合并。
+     * 只按文字本身判断，不看这首歌是什么语言。
+     */
+    static java.util.List<int[]> runs(CharSequence s) {
+        java.util.List<int[]> out = new java.util.ArrayList<>();
+        int n = s.length(), i = 0;
+        while (i < n) {
+            int c = Character.codePointAt(s, i), sc = script(c);
+            if (sc == 0) { i += Character.charCount(c); continue; }
+            int j = i;
+            while (j < n) {
+                int d = Character.codePointAt(s, j);
+                if (script(d) != sc) break;
+                j += Character.charCount(d);
+            }
+            int lang = sc == 1 ? cjkLang(s.subSequence(i, j)) : sc == 2 ? KO : LATIN;
+            if (!out.isEmpty() && out.get(out.size() - 1)[2] == lang) out.get(out.size() - 1)[1] = j;
+            else {
+                if (!out.isEmpty()) out.get(out.size() - 1)[1] = i; // 中间的标点空格跟着前面那段
+                out.add(new int[]{out.isEmpty() ? 0 : i, j, lang});
+            }
+            i = j;
+        }
+        if (!out.isEmpty()) out.get(out.size() - 1)[1] = n;
+        return out;
+    }
+
+    /** 文字的主要语言：第一段汉字假名或韩文的语言；没有就看拉丁字母 */
+    static int mainLang(CharSequence s) {
+        int latin = DEFAULT;
+        for (int[] r : runs(s)) {
+            if (r[2] != LATIN) return r[2];
+            latin = LATIN;
+        }
+        return latin;
     }
 
     /**

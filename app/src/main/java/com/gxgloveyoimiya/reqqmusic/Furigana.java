@@ -905,6 +905,8 @@ public final class Furigana {
                 && !"数詞".equals(prev.getPartOfSpeechLevel2()))
             return "ジン";
         if (s.equals("日") && reading.equals("ヒ") && prev.getSurface().endsWith("曜")) return "ビ";
+        // 汉字词＋桜 连浊成 ざくら（千本桜、夜桜、山桜、八重桜、葉桜）
+        if (s.equals("桜") && reading.equals("サクラ") && Kana.isKanji(prev.getSurface().charAt(prev.getSurface().length() - 1))) return "ザクラ";
         // 词典把 名词＋君 当成称呼后缀 くん；歌词里几乎都是“你”（全部君を → ぜんぶ きみ），人名后面才是 くん
         if (s.equals("君") && reading.equals("クン") && !"人名".equals(prev.getPartOfSpeechLevel3())) return "キミ";
         // 代词＋等：僕等 ぼくら、君等 きみら（词典读 とう）
