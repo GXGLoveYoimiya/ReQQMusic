@@ -1522,10 +1522,12 @@ final class ControlRuby {
                         boolean ja = mm != null && mm.containsKey(KEY);
                         if (fontUi) {
                             Fonts.applyCtrl(tv, qq, ja);
+                            sameHeight(tv);
                             capHeight(tv);
                             try {
                                 TextView ar = (TextView) XposedHelpers.getObjectField(holder, "artistText");
                                 Fonts.applyCtrl(ar, qq, ja);
+                                sameHeight(ar);
                                 capHeight(ar);
                             } catch (Throwable ignored) { }
                         }
@@ -1553,6 +1555,51 @@ final class ControlRuby {
             n++;
         }
         return n;
+    }
+
+    /** 播放卡片上的歌名、歌手控件（换了字体的）：之后系统再给它们设文字时也保持原字体的行高 */
+    private static final Map<TextView, Boolean> cardViews = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    private static volatile boolean sameHeightHooked;
+    private static final ThreadLocal<Boolean> ownText = new ThreadLocal<>();
+
+    /**
+     * 每一行的高度都按系统原字体算（不管实际用哪种字体画）：换了字体的控件不会变高，
+     * 下面一行不会被挤进播放按钮。歌名一行、两行都一样。
+     */
+    private static void sameHeight(TextView tv) {
+        if (tv == null) return;
+        android.graphics.Typeface orig = Fonts.ctrlOrig(tv);
+        if (orig == tv.getTypeface()) return; // 没换字体
+        cardViews.put(tv, Boolean.TRUE);
+        if (!sameHeightHooked) {
+            sameHeightHooked = true;
+            XposedHelpers.findAndHookMethod(TextView.class, "setText", CharSequence.class, TextView.BufferType.class, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam p) {
+                    if (cardViews.isEmpty() || ownText.get() != null) return;
+                    try {
+                        TextView v = (TextView) p.thisObject;
+                        if (!cardViews.containsKey(v)) return;
+                        CharSequence w = withSameHeight((CharSequence) p.args[0], Fonts.ctrlOrig(v));
+                        if (w != null) p.args[0] = w;
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+        CharSequence w = withSameHeight(tv.getText(), orig);
+        if (w == null) return;
+        ownText.set(Boolean.TRUE);
+        try { tv.setText(w); } finally { ownText.remove(); }
+    }
+
+    /** 加上“行高按原字体”；已经有了或是空文字返回 null */
+    private static CharSequence withSameHeight(CharSequence cs, android.graphics.Typeface orig) {
+        if (cs == null || cs.length() == 0) return null;
+        if (cs instanceof android.text.Spanned && ((android.text.Spanned) cs).getSpans(0, cs.length(), PlayerTitle.SameHeight.class).length > 0) return null;
+        android.text.SpannableString ss = new android.text.SpannableString(cs);
+        ss.setSpan(new PlayerTitle.SameHeight(orig), 0, ss.length(), android.text.Spanned.SPAN_INCLUSIVE_INCLUSIVE);
+        return ss;
     }
 
     /** 控件 → 系统原本的最大高度 */
@@ -2127,7 +2174,7 @@ final class ControlRuby {
             int kanjiTop = bounds.top;
             rp.getTextBounds("あ", 0, 1, bounds);
             float y = tv.getTop() + tv.getTranslationY() + tv.getExtendedPaddingTop() + l.getLineBaseline(0)
-                    + kanjiTop - p.getTextSize() * 0.06f - bounds.bottom;
+                    + kanjiTop - p.getTextSize() * 0.035f - bounds.bottom;
             ink = y + bounds.top; // 假名字形最高处
             float left = tv.getLeft() + tv.getTranslationX() + tv.getCompoundPaddingLeft() - tv.getScrollX();
             int visibleEnd = l.getEllipsisCount(0) > 0 ? l.getEllipsisStart(0) : l.getLineEnd(0); // 省略号之后的字没画出来，不标

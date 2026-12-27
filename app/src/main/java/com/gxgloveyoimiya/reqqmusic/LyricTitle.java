@@ -41,6 +41,19 @@ final class LyricTitle {
                     if (md == null) return;
                     String artist = md.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST);
                     String name = ControlTiming.curName, singer = ControlTiming.curSinger;
+                    String title0 = md.getString(android.media.MediaMetadata.METADATA_KEY_TITLE);
+                    // 还没唱到歌词时，歌名一栏是歌词开头的“歌名 - 歌手”：改成正常的歌名、歌手两行，不重复显示
+                    if (title0 != null && name != null && singer != null && artist != null && artist.equals(name + "-" + singer)
+                            && header(title0.trim(), name)) {
+                        android.os.Bundle b = new android.os.Bundle((android.os.Bundle) de.robv.android.xposed.XposedHelpers.getObjectField(md, "mBundle"));
+                        b.remove(ControlRuby.KEY); b.remove(ControlRuby.KEY_FIT); b.remove(ControlRuby.KEY_SONG_LEN);
+                        android.media.MediaMetadata.Builder mb = new android.media.MediaMetadata.Builder();
+                        de.robv.android.xposed.XposedHelpers.setObjectField(mb, "mBundle", b);
+                        mb.putString(android.media.MediaMetadata.METADATA_KEY_TITLE, trimNotes(name));
+                        mb.putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, trimNotes(singer));
+                        p.args[0] = mb.build();
+                        return;
+                    }
                     // 卡片显示的是歌名（不是歌词）时：歌名也只留原文，去掉括号里的翻译
                     String title = md.getString(android.media.MediaMetadata.METADATA_KEY_TITLE);
                     if (title != null && name != null && title.equals(name)) {
@@ -64,6 +77,29 @@ final class LyricTitle {
                 }
             }
         });
+    }
+
+    /** 这一行是不是歌词开头的“歌名 - 歌手”（歌名后面紧跟横线） */
+    private static boolean header(String line, String name) {
+        for (String n : new String[]{name.trim(), trimNotes(name), mainPart(name)}) {
+            if (n == null || n.isEmpty() || !line.startsWith(n)) continue;
+            String rest = line.substring(n.length()).trim();
+            // 歌名后面可能还跟着括号翻译：千本桜 (千本樱) - 初音ミク
+            while (rest.startsWith("(") || rest.startsWith("（")) {
+                int c = Math.max(rest.indexOf(')'), rest.indexOf('）'));
+                if (c < 0) break;
+                rest = rest.substring(c + 1).trim();
+            }
+            if (rest.startsWith("-") || rest.startsWith("－") || rest.startsWith("–")) return true;
+        }
+        return false;
+    }
+
+    /** 第一个括号之前的部分 */
+    private static String mainPart(String s) {
+        int a = s.indexOf('('), b = s.indexOf('（');
+        int c = a < 0 ? b : b < 0 ? a : Math.min(a, b);
+        return c > 0 ? s.substring(0, c).trim() : s.trim();
     }
 
     /** 歌词占了歌名一栏时，下面一行歌名和歌手之间的分隔符 */
@@ -95,6 +131,11 @@ final class LyricTitle {
                     out.setLength(st);
                     if (st > 0 && " /、".indexOf(out.charAt(st - 1)) < 0) out.append(' ');
                     out.append(in);
+                    i = close + 1;
+                    continue;
+                }
+                if (close > i) { // 控件上不出现括号（翻译、说明、别名都不显示）
+                    while (out.length() > 0 && out.charAt(out.length() - 1) == ' ') out.setLength(out.length() - 1);
                     i = close + 1;
                     continue;
                 }

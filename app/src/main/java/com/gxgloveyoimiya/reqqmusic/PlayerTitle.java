@@ -641,7 +641,8 @@ final class PlayerTitle {
                 int col = tv.getCurrentTextColor();
                 paint.setColor(col);
                 paint.setAlpha((int) (android.graphics.Color.alpha(col) * 0.6f));
-                float w = Math.max(0, tv.getWidth() - tv.getTotalPaddingLeft() - tv.getTotalPaddingRight());
+                // 歌名短时控件也窄：小字可以用整行的宽度（到上级容器的右边）
+                float w = Math.max(0, rowRight(tv) - tv.getTotalPaddingLeft() - tv.getTotalPaddingRight());
                 if (cached == null || !text.equals(cachedFor) || size != cachedSize || w != cachedWidth) {
                     paint.setTextSize(size);
                     Typeface tf = font ? Fonts.lyricTypeface(Fonts.mainLang(text), 400, false) : null;
@@ -790,9 +791,23 @@ final class PlayerTitle {
         clipSides(tv);
     }
 
+    /** 控件可以画到的右边界（控件坐标）：控件自己、上级容器、再上一级去掉边距后，取最宽的 */
+    private static int rowRight(android.view.View v) {
+        int w = v.getWidth();
+        android.view.ViewParent par = v.getParent();
+        if (par instanceof android.view.View) {
+            android.view.View pv = (android.view.View) par;
+            w = Math.max(w, pv.getWidth() - pv.getPaddingRight() - v.getLeft());
+            // 封面页的歌名容器跟着歌名收窄：再往外一层，右边留和左边一样的边距
+            if (pv.getParent() instanceof android.view.View)
+                w = Math.max(w, ((android.view.View) pv.getParent()).getWidth() - pv.getLeft() * 2 - v.getLeft());
+        }
+        return w;
+    }
+
     private static void clipSides(android.view.View v) {
         try {
-            int w = v.getWidth(), h = v.getHeight();
+            int w = rowRight(v), h = v.getHeight();
             if (w <= 0 || h <= 0) return;
             android.graphics.Rect cur = v.getClipBounds();
             android.graphics.Rect want = new android.graphics.Rect(0, -h, w, h * 2);

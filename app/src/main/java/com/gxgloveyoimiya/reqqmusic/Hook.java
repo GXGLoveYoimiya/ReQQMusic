@@ -1288,7 +1288,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 for (Furigana.Ruby r : rubies) if (r.start >= off && r.start < end) all.append(r.reading);
                 if (all.length() > 0 && !tb.isEmpty()) {
                     rp.getTextBounds(all.toString(), 0, all.length(), rb);
-                    baseline = Math.min(baseline, y + tb.top - size * 0.09f - rb.bottom);
+                    baseline = Math.min(baseline, y + tb.top - size * 0.05f - rb.bottom);
                 }
             } catch (Throwable ignored) {
             }
