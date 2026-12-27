@@ -303,6 +303,7 @@ final class PlayerTitle {
         if (has) { lift(tv, true); return; }
         String key = (title ? "T:" : "S:") + text;
         List<Furigana.Ruby> rs = cache.get(key);
+        if (rs == null && (rs = SongCache.title(key)) != null) cache.put(key, rs = RubyFix.apply(text, rs));
         if (rs != null) { apply(tv, cs, rs); return; }
         if (!pending.add(key)) return;
         final List<Furigana.Ruby> hint = title ? null : hints.get(text);
@@ -312,6 +313,7 @@ final class PlayerTitle {
                 r = title ? Hook.titleLine(text, text.length()) : Furigana.nameRubies(text, 0, text.length(), null);
                 r = withoutNotes(text, r);
                 if (hint != null) r = merge(r, hint);
+                SongCache.saveTitle(key, r);
                 r = RubyFix.apply(text, r);
             }
             catch (Throwable e) { Log.w(Hook.TAG, "播放页歌名注音: " + e); r = Collections.emptyList(); }
@@ -336,7 +338,9 @@ final class PlayerTitle {
         String main = text.substring(0, cut).trim();
         if (Kana.hasKana(main)) return true;
         if (main.isEmpty() || Kana.hasChineseOnly(main)) return false;
-        return Fonts.songLang == Fonts.JA && Fonts.lyricsContain(main);
+        if (Fonts.lyricsContain(main)) return Fonts.songLang == Fonts.JA;
+        // 歌词还没加载好：写法只能是日文的（百花繚乱），或以前确认过、标过读音的（群青），直接标，免得过一会儿才冒出来
+        return Fonts.mainLang(main) == Fonts.JA || SongCache.title("T:" + text) != null;
     }
 
     private static void apply(TextView tv, CharSequence cs, List<Furigana.Ruby> rs) {

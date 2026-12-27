@@ -186,10 +186,26 @@ final class Fonts {
 
     private static final ThreadLocal<java.nio.charset.CharsetEncoder[]> ENC = ThreadLocal.withInitial(() -> {
         java.nio.charset.CharsetEncoder[] e = new java.nio.charset.CharsetEncoder[3];
-        String[] names = {"GB2312", "Big5", "windows-31j"};
+        String[] names = {"GBK", "Big5", "windows-31j"};
         for (int i = 0; i < 3; i++) try { e[i] = java.nio.charset.Charset.forName(names[i]).newEncoder(); } catch (Throwable ignored) { }
         return e;
     });
+
+    /**
+     * 这个字在不在字符集里：0 简体（GB2312）、1 繁体（Big5）、2 日文。
+     * Android 上叫 GB2312 的编码其实是 GBK（繁体、日文汉字也编得出来），所以要看编出来的字节在不在 GB2312 的汉字区
+     */
+    private static boolean in(char c, int set) {
+        java.nio.charset.CharsetEncoder e = ENC.get()[set];
+        if (e == null) return true;
+        try {
+            if (set != 0) return e.canEncode(c);
+            java.nio.ByteBuffer b = e.encode(java.nio.CharBuffer.wrap(new char[]{c}));
+            return b.remaining() == 2 && (b.get(0) & 0xFF) >= 0xB0 && (b.get(0) & 0xFF) <= 0xF7 && (b.get(1) & 0xFF) >= 0xA1;
+        } catch (java.nio.charset.CharacterCodingException x) {
+            return false;
+        }
+    }
 
     /** 0 标点、空格、数字等（跟着前面的段）/ 1 汉字假名 / 2 韩文 / 3 拉丁字母 */
     private static int script(int c) {
@@ -214,15 +230,16 @@ final class Fonts {
         }
         if (!kanji) return DEFAULT;
         if (knownJa.contains(w.toString())) return JA;
-        java.nio.charset.CharsetEncoder[] e = ENC.get();
-        // 整个词日文都写得出来，简体、繁体却都写不全（百花繚乱：繚 不是简体，乱 不是繁体）＝日文
-        if (e[0] != null && e[1] != null && e[2] != null && e[2].canEncode(w) && !e[0].canEncode(w) && !e[1].canEncode(w)) return JA;
-        if (e[0] != null && e[1] != null && e[2] != null)
-            for (int i = 0; i < w.length(); i++) {
-                char c = w.charAt(i);
-                if (c == 0x3005 || !Character.isIdeographic(c)) continue;
-                if (!e[0].canEncode(c) && !e[1].canEncode(c) && e[2].canEncode(c)) return JA;
-            }
+        // 整个词日文都写得出来，简体、繁体却都写不全（百花繚乱：繚 不是简体，乱 不是繁体）＝日文；有只在日文里用的字（桜）也是
+        boolean gb = true, big5 = true, ja = true;
+        for (int i = 0; i < w.length(); i++) {
+            char c = w.charAt(i);
+            if (c == 0x3005 || !Character.isIdeographic(c) && !Character.isSurrogate(c)) continue;
+            boolean g = in(c, 0), t = in(c, 1), j = in(c, 2);
+            if (j && !g && !t) return JA;
+            gb &= g; big5 &= t; ja &= j;
+        }
+        if (ja && !gb && !big5) return JA;
         return traditional(w.toString()) ? HANT : HANS;
     }
 
@@ -834,6 +851,18 @@ final class Fonts {
         }, "reqqmusic-font");
         t.setDaemon(true);
         t.start();
+    }
+
+    /** 第一段汉字全都是日文里有的字（可能是日文，也可能是中文） */
+    static boolean maybeJa(CharSequence s) {
+        boolean han = false;
+        for (int i = 0; s != null && i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!Character.isIdeographic(c)) { if (han) break; continue; }
+            han = true;
+            if (c != 0x3005 && !in(c, 2)) return false;
+        }
+        return han;
     }
 
     /** 给播放卡片上的一个文字控件换字体；qq 为 false 时换回原来的字体；ja：这行字带日文注音。只在主线程调用 */

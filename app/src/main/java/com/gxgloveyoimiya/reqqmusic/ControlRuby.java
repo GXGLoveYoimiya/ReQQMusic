@@ -1533,7 +1533,8 @@ final class ControlRuby {
                         // 字体先换好：后面缩字号、注音、动画都按换过的字体量
                         if (fontUi) {
                             Fonts.applyCtrl(tv, true, mm != null && mm.containsKey(KEY) && sameText(tv, mm.getString(MediaMetadata.METADATA_KEY_TITLE)));
-                            Fonts.applyCtrl(ar, true, false);
+                            // 上面一行是日文时，下面一行里分不出中文日文的汉字（群青）也按日文
+                            Fonts.applyCtrl(ar, true, tv.getTypeface() == Fonts.ctrlTypeface(Fonts.JA, Fonts.ctrlOrig(tv)) && Fonts.maybeJa(ar.getText()));
                         }
                         // QQ音乐 正在把歌词显示在歌名一栏（下面一行是“歌名 · 歌手”）
                         boolean lyric = mm != null && mm.containsKey(KEY_SONG_LEN);

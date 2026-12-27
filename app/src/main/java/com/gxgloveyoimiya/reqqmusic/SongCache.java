@@ -107,6 +107,65 @@ final class SongCache {
         for (int i = 0; i < list.size() - MAX; i++) list.get(i).delete();
     }
 
+    // ---------------------------------------------------------------- 歌名、歌手的读音
+
+    private static final String TITLES = "titles";
+    private static java.util.LinkedHashMap<String, String> titles;
+
+    private static java.util.LinkedHashMap<String, String> titles() {
+        if (titles != null) return titles;
+        java.util.LinkedHashMap<String, String> m = new java.util.LinkedHashMap<>();
+        try {
+            File f = new File(dir().getParentFile(), DIR + "_" + TITLES);
+            if (f.exists()) {
+                List<String> rows = Files.readAllLines(f.toPath(), StandardCharsets.UTF_8);
+                if (!rows.isEmpty() && rows.get(0).equals(stamp())) for (int i = 1; i < rows.size(); i++) {
+                    int t = rows.get(i).indexOf('\t');
+                    if (t > 0) m.put(rows.get(i).substring(0, t), rows.get(i).substring(t + 1));
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(Hook.TAG, "歌名读音缓存：读取失败 " + t);
+        }
+        return titles = m;
+    }
+
+    /** 以前算过的歌名读音（重启后也有，不用等词典加载）；没有返回 null */
+    static synchronized List<Furigana.Ruby> title(String key) {
+        String v = titles().get(key);
+        if (v == null) return null;
+        List<Furigana.Ruby> out = new ArrayList<>();
+        try {
+            for (String x : v.split(";")) {
+                String[] p = x.split(",", 3);
+                out.add(new Furigana.Ruby(Integer.parseInt(p[0]), Integer.parseInt(p[1]), p[2]));
+            }
+        } catch (RuntimeException e) {
+            return null;
+        }
+        return out;
+    }
+
+    /** 在后台线程调用 */
+    static synchronized void saveTitle(String key, List<Furigana.Ruby> rs) {
+        if (rs.isEmpty() || key.indexOf('\t') >= 0 || key.indexOf('\n') >= 0) return;
+        StringBuilder b = new StringBuilder();
+        for (Furigana.Ruby r : rs) b.append(b.length() == 0 ? "" : ";").append(r.start).append(',').append(r.end).append(',').append(r.reading);
+        java.util.LinkedHashMap<String, String> m = titles();
+        if (b.toString().equals(m.put(key, b.toString()))) return;
+        while (m.size() > 2000) m.remove(m.keySet().iterator().next());
+        try {
+            List<String> rows = new ArrayList<>();
+            rows.add(stamp());
+            for (Map.Entry<String, String> e : m.entrySet()) rows.add(e.getKey() + "\t" + e.getValue());
+            File f = new File(dir().getParentFile(), DIR + "_" + TITLES), tmp = new File(f.getPath() + ".tmp");
+            Files.write(tmp.toPath(), rows, StandardCharsets.UTF_8);
+            tmp.renameTo(f);
+        } catch (Throwable t) {
+            Log.w(Hook.TAG, "歌名读音缓存：保存失败 " + t);
+        }
+    }
+
     /** 用户改了读音：缓存里的旧读音都不能用了 */
     static void clear() {
         try {
