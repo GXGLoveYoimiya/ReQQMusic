@@ -133,7 +133,7 @@ final class ControlRuby {
         try {
             File f = file();
             File mark = new File(f.getParentFile(), "reqqmusic_ruby_fix_state");
-            String now = fixOn ? "1" : "0";
+            String now = SongCache.stamp(); // 含模块版本和纠错开关：模块更新后读音可能变了，旧的不能再用
             String was = mark.exists() ? new String(Files.readAllBytes(mark.toPath()), StandardCharsets.UTF_8).trim() : "0";
             if (now.equals(was)) return;
             synchronized (SAVE_LOCK) {
@@ -144,7 +144,7 @@ final class ControlRuby {
                 }
             }
             Files.write(mark.toPath(), now.getBytes(StandardCharsets.UTF_8));
-            Log.i(Hook.TAG, "注音纠错开关已变，清空共享注音缓存");
+            Log.i(Hook.TAG, "模块更新或注音纠错开关已变，清空共享注音缓存");
         } catch (Throwable t) {
             Log.w(Hook.TAG, "控件注音：清缓存失败 " + t);
         }

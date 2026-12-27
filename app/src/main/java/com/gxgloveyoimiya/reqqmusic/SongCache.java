@@ -31,7 +31,7 @@ final class SongCache {
         return d;
     }
 
-    private static String stamp() {
+    static String stamp() {
         long apk = 0;
         try { if (Furigana.modulePath != null) apk = new File(Furigana.modulePath).lastModified(); } catch (Throwable ignored) { }
         return FORMAT + "|" + BuildConfig.VERSION_CODE + "|" + apk + "|" + (RubyFix.on ? 1 : 0);
@@ -144,6 +144,11 @@ final class SongCache {
             return null;
         }
         return out;
+    }
+
+    /** 查到了新的歌手读音：以前算的歌手注音作废 */
+    static synchronized void dropSingers() {
+        if (titles().keySet().removeIf(k -> k.startsWith("S:"))) Hook.runInWorker(SongCache::writeTitles);
     }
 
     /** 马上能查到，写文件放到后台 */

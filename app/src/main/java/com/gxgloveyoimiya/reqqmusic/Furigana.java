@@ -338,6 +338,32 @@ public final class Furigana {
         return ps;
     }
 
+    /** 这个读音像不像这个名字的：假名部分要对得上；全是汉字的，每个字都要有这样的读法 */
+    static boolean nameFits(String n, String kana) {
+        StringBuilder re = new StringBuilder();
+        int kanaCount = 0;
+        for (int i = 0; i < n.length(); ) {
+            if (Kana.isKanji(n.charAt(i))) {
+                int j = i;
+                while (j < n.length() && Kana.isKanji(n.charAt(j))) j++;
+                re.append("(.{").append(j - i).append(',').append((j - i) * 4).append("})");
+                i = j;
+            } else {
+                if (!Kana.isKana(n.charAt(i))) return false;
+                re.append(Pattern.quote(Kana.toHiragana(n.substring(i, i + 1))));
+                kanaCount++;
+                i++;
+            }
+        }
+        if (!Pattern.matches(re.toString(), kana)) return false;
+        if (kanaCount >= 2) return true;
+        try {
+            return kanaCount == 0 && splitByChar(n, 0, kana) != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static int[] dfs(String reading, List<List<String>> cand, int i, int pos, int[] ends, int score, int[] bestScore, int[][] best) {
         if (i == cand.size()) {
             if (pos == reading.length() && score < bestScore[0]) { bestScore[0] = score; best[0] = ends.clone(); }

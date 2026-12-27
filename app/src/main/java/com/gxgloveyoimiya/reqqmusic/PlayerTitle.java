@@ -306,6 +306,12 @@ final class PlayerTitle {
         }
         if (has) { lift(tv, true); return; }
         String key = (title ? "T:" : "S:") + text;
+        if (!title && asked.add(text)) {
+            // 带假名的一定是日文名；只有汉字的要正在放日文歌才查（免得给中文歌手标日文读音）
+            List<String> names = NameLookup.candidates(text);
+            if (!Boolean.TRUE.equals(Hook.songJapanese)) names.removeIf(n -> !Kana.hasKana(n));
+            if (!names.isEmpty()) Hook.lookupNames(names);
+        }
         List<Furigana.Ruby> rs = cache.get(key);
         if (rs == null && (rs = SongCache.title(key)) != null) cache.put(key, rs = RubyFix.apply(text, rs));
         if (rs != null) { apply(tv, cs, rs); return; }
@@ -416,6 +422,22 @@ final class PlayerTitle {
         if (old != null && old.toString().equals(now.toString())) return;
         cache.put(key, now);
         reapply(text);
+    }
+
+    /** 这次启动已经查过读音的歌手文字 */
+    private static final Set<String> asked = Collections.synchronizedSet(new java.util.HashSet<>());
+
+    /** 联网查到了新的人名读音：重新标歌手 */
+    static void namesFound() {
+        if (!active) return;
+        SongCache.dropSingers();
+        synchronized (cache) { cache.keySet().removeIf(k -> k.startsWith("S:")); }
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            List<TextView> vs;
+            synchronized (titles) { vs = new java.util.ArrayList<>(titles.keySet()); }
+            for (TextView tv : vs)
+                if (Boolean.FALSE.equals(titles.get(tv)) && tv.getText() != null) reapply(tv.getText().toString());
+        });
     }
 
     private static void reapply(String text) {

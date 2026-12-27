@@ -439,6 +439,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 String sig = lines.size() + "|" + romaLines.size() + "|" + lines.get(0)[0] + "|" + lines.get(lines.size() - 1)[0];
                 if (sig.equals(lastSong)) return;
                 lastSong = sig;
+                if (controlRuby) ControlRuby.syncFixState(RubyFix.on); // 第一次收到歌词时（此时才拿得到 App 的 files 目录）
                 if (controlRuby) ControlRuby.markMainSong(sig);
                 // 这首歌以前算过：直接用存下的结果（不等、不加载词典）
                 java.util.Map<String, List<Furigana.Ruby>> saved = new java.util.HashMap<>();
@@ -461,7 +462,6 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 }
                 // 若播放进程后台切歌时已算好并写入共享缓存，直接复用，免去 1.5 秒等待和词典重载
                 List<String> cachedTexts = new ArrayList<>();
-                if (controlRuby) ControlRuby.syncFixState(RubyFix.on); // 第一次收到歌词时（此时才拿得到 App 的 files 目录）
                 if (controlRuby && ControlRuby.loadSongInto(lines, sentenceCache, cachedTexts)) {
                     songJapanese = true;
                     rememberRoma(lines, romaLines);
@@ -515,6 +515,11 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             if (!out.isEmpty()) PlayerTitle.known(title, out);
             return;
         }
+    }
+
+    /** 播放页的歌手名：名单里没有的去查，查到后刷新 */
+    static void lookupNames(List<String> names) {
+        lookup.execute(() -> { if (NameLookup.resolve(names)) PlayerTitle.namesFound(); });
     }
 
     static void runInWorker(Runnable r) {
@@ -660,6 +665,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     boolean gotName = !who.isEmpty() && NameLookup.resolve(who);
                     // 词典不认识、又没有罗马音可核对的词（如“銀花”），去コトバンク查读音
                     boolean gotWord = !words.isEmpty() && NameLookup.resolveWords(words);
+                    if (gotName) PlayerTitle.namesFound();
                     if (!(gotName || gotWord)) return;
                     // 查到后回到注音线程重算：和整首注音用同一个线程，不会两边同时占着词典，用完也会按时释放。
                     // 只要这首歌还在最近加载的几份歌词里就重算（QQ音乐加载完原文后常紧接着加载别的歌词）
@@ -724,7 +730,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
     }
 
     /** 当前歌是否日文歌；还没加载过歌词时为 null（退回逐行判断）。 */
-    private static volatile Boolean songJapanese;
+    static volatile Boolean songJapanese;
 
     /** 歌词加载后等多久再开始整首注音（让切歌的封面、动画先完成） */
     private static final long SONG_START_DELAY_MS = 1500;

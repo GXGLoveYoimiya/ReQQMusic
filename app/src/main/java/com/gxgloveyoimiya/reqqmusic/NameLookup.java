@@ -17,7 +17,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 内置名单里没有的艺人名：现场查读音。依次查 萌娘百科 → コトバンク → 日文维基百科 → ニコニコ大百科，
+ * 内置名单里没有的艺人名：现场查读音。依次查 萌娘百科 → コトバンク → 日文维基百科 → ニコニコ大百科 → MusicBrainz → Apple Music，
  * 查到的（和查不到的）都存到本地，以后不再联网。
  */
 final class NameLookup {
@@ -27,11 +27,11 @@ final class NameLookup {
      * 这个时间之前记下的“查不到”一律作废、重新查：旧版本在有的来源连不上（或页面没认出来）时也会记成查不到，
      * 比如“初音ミク”，其实ニコニコ大百科和维基百科都有。
      */
-    private static final long MISS_VALID_AFTER = 1796870000000L;
+    private static final long MISS_VALID_AFTER = 1798365000000L;
     private static final ConcurrentHashMap<String, Long> missed = new ConcurrentHashMap<>();
     private static volatile boolean loaded;
     private static File file;
-    private static final long[] down = new long[4];
+    private static final long[] down = new long[6];
 
     private NameLookup() {
     }
@@ -61,10 +61,10 @@ final class NameLookup {
             // 顺序：国内能直接访问的萌娘百科、コトバンク 在前；维基百科在大陆连不上，放后面。
             // 某个站连不上（超时/拒绝）时 1 小时内跳过它，免得每个名字都白等。
             boolean allTried = true;
-            for (int src = 0; src < 4 && v == null; src++) {
+            for (int src = 0; src < 6 && v == null; src++) {
                 if (System.currentTimeMillis() < down[src]) { allTried = false; continue; }
                 try {
-                    v = src == 0 ? moegirl(n) : src == 1 ? kotobank(n) : src == 2 ? wikipedia(n) : nicopedia(n);
+                    v = src == 0 ? moegirl(n) : src == 1 ? kotobank(n) : src == 2 ? wikipedia(n) : src == 3 ? nicopedia(n) : src == 4 ? musicbrainz(n) : appleMusic(n);
                 } catch (java.io.IOException e) {
                     allTried = false;
                     down[src] = System.currentTimeMillis() + 3600_000L;
@@ -73,7 +73,7 @@ final class NameLookup {
                     Log.w(TAG, "查读音失败 " + n + ": " + e);
                 }
             }
-            // 有来源没查成（连不上或暂时跳过）时不记“查不到”，下次再试；四个都确实查过才算查不到
+            // 有来源没查成（连不上或暂时跳过）时不记“查不到”，下次再试；都确实查过才算查不到
             if (v == null && !allTried) continue;
             if (v != null && plausible(n, v)) {
                 Furigana.addName(n, v);
@@ -225,6 +225,56 @@ final class NameLookup {
         return n + "\t" + rd;
     }
 
+    /** MusicBrainz：名字完全一样的艺人，用日文别名里的假名（幾田りら → いくた りら），没有就用排序用的罗马字 */
+    private static String musicbrainz(String n) throws Exception {
+        Thread.sleep(1100); // 对方限制每秒一次
+        String body = get("https://musicbrainz.org/ws/2/artist/?fmt=json&limit=5&query=" + URLEncoder.encode("artist:\"" + n + "\"", "UTF-8"));
+        if (body == null) return null;
+        org.json.JSONArray as = new org.json.JSONObject(body).optJSONArray("artists");
+        for (int i = 0; as != null && i < as.length(); i++) {
+            org.json.JSONObject a = as.getJSONObject(i);
+            if (!a.optString("name").replaceAll("[ 　]", "").equals(n)) continue;
+            org.json.JSONArray al = a.optJSONArray("aliases");
+            for (int k = 0; al != null && k < al.length(); k++) {
+                String s = al.getJSONObject(k).optString("sort-name").replace(",", "").trim();
+                if (KANA.matcher(s).matches() && Furigana.nameFits(n, Kana.toHiragana(s.replaceAll("[ 　・]", "")))) return n + "\t" + s.replaceAll("[ 　・]+", "");
+            }
+            String r = fromLatin(n, a.optString("sort-name"));
+            if (r != null) return r;
+            // 名字完全一样的日本艺人：词典里没有这种读法也信（杏沙子 Asako）；带假名的名字上面已经核对过
+            String one = a.optString("sort-name");
+            if ("JP".equals(a.optString("country")) && !Kana.hasKana(n) && one.matches("[A-Za-z]+")) {
+                String kana = Kana.fromRomaji(Kana.cleanRomaji(one));
+                if (kana != null && kana.length() >= n.length()) return n + "\t" + kana;
+            }
+        }
+        return null;
+    }
+
+    /** Apple Music：搜日文名，返回的艺人名是罗马字（茉ひる → Mahiru）；和名字的写法对得上才用 */
+    private static String appleMusic(String n) throws Exception {
+        String body = get("https://itunes.apple.com/search?country=jp&entity=musicArtist&limit=3&lang=en_us&term=" + URLEncoder.encode(n, "UTF-8"));
+        if (body == null) return null;
+        org.json.JSONArray as = new org.json.JSONObject(body).optJSONArray("results");
+        for (int i = 0; as != null && i < as.length(); i++) {
+            String r = fromLatin(n, as.getJSONObject(i).optString("artistName"));
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    /** 罗马字的名字（Kenshi Yonezu、Yonezu, Kenshi）转成假名，姓名两种顺序都试；和 n 对不上返回 null */
+    static String fromLatin(String n, String latin) {
+        if (!latin.matches("[A-Za-zāīūēōĀĪŪĒŌ', -]+")) return null;
+        String[] w = latin.trim().split("[ ,]+");
+        if (w.length > 2) return null;
+        for (int k = 0; k < w.length; k++) {
+            String kana = Kana.fromRomaji(Kana.cleanRomaji(k == 0 ? String.join("", w) : w[1] + w[0]));
+            if (kana != null && !kana.isEmpty() && Furigana.nameFits(n, kana)) return n + "\t" + kana;
+        }
+        return null;
+    }
+
     /** 读音要像样：汉字之外的假名要能在读音里按顺序对上，读音长度也得合理。 */
     private static boolean plausible(String n, String v) {
         String rd = Kana.toHiragana(v.split("\t")[1].replace(" ", ""));
@@ -250,7 +300,9 @@ final class NameLookup {
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) furigana-lookup/1.0");
         c.setInstanceFollowRedirects(true);
         try {
-            if (c.getResponseCode() != 200) return null;
+            int code = c.getResponseCode();
+            if (code == 429 || code >= 500) throw new java.io.IOException("HTTP " + code); // 暂时不可用，不算“查不到”
+            if (code != 200) return null;
             try (InputStream in = c.getInputStream()) {
                 ByteArrayOutputStream b = new ByteArrayOutputStream();
                 byte[] buf = new byte[16384];
