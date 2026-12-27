@@ -63,6 +63,68 @@ final class FontFile {
         }
     }
 
+    /**
+     * 复制一份字体，把里面的行高数值改成给定的（按一个字号的比例，都是正数）；字形一点不动。
+     * 系统量行高只看这几个数值，改过的字体在任何控件里占的高度都和系统字体一样。失败返回 false
+     */
+    static boolean copyWithMetrics(File src, int ttcIndex, File out, float ascent, float descent, float gap, float top, float bottom) {
+        File tmp = new File(out.getPath() + "." + android.os.Process.myPid() + ".tmp");
+        try {
+            java.nio.file.Files.copy(src.toPath(), tmp.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            try (RandomAccessFile r = new RandomAccessFile(tmp, "rw")) {
+                long base = 0;
+                if (r.readInt() == 0x74746366) {
+                    r.seek(12 + 4L * ttcIndex);
+                    base = r.readInt() & 0xFFFFFFFFL;
+                }
+                r.seek(base + 4);
+                int tables = r.readUnsignedShort();
+                long head = -1, hhea = -1, os2 = -1, mvar = -1;
+                for (int i = 0; i < tables; i++) {
+                    long at = base + 12 + 16L * i;
+                    r.seek(at);
+                    int t = r.readInt();
+                    r.readInt();
+                    long off = r.readInt() & 0xFFFFFFFFL;
+                    if (t == 0x68656164) head = off;      // 'head'
+                    else if (t == 0x68686561) hhea = off; // 'hhea'
+                    else if (t == 0x4F532F32) os2 = off;  // 'OS/2'
+                    else if (t == 0x4D564152) mvar = at;  // 'MVAR'：可变字体按字重再调行高
+                }
+                if (head < 0 || hhea < 0) return false;
+                r.seek(head + 18);
+                int em = r.readUnsignedShort();
+                int a = Math.round(ascent * em), d = Math.round(descent * em), g = Math.round(gap * em);
+                r.seek(head + 38);
+                r.writeShort(-Math.round(bottom * em)); // yMin
+                r.seek(head + 42);
+                r.writeShort(Math.round(top * em));     // yMax
+                r.seek(hhea + 4);
+                r.writeShort(a);
+                r.writeShort(-d);
+                r.writeShort(g);
+                if (os2 >= 0) {
+                    r.seek(os2 + 68);
+                    r.writeShort(a);
+                    r.writeShort(-d);
+                    r.writeShort(g);
+                    r.writeShort(a);
+                    r.writeShort(d);
+                }
+                if (mvar >= 0) { // 改掉表名，让系统不认这张表
+                    r.seek(mvar);
+                    r.writeInt(0x4D564153);
+                }
+            }
+            return tmp.renameTo(out);
+        } catch (Throwable e) {
+            android.util.Log.w(Hook.TAG, "改字体行高失败 " + src.getName() + ": " + e);
+            return false;
+        } finally {
+            tmp.delete();
+        }
+    }
+
     /** name 表里挑家族名：优先 16（排版用家族名），其次 1；语言按 want 匹配，没有就用英文，再没有就随便一个 */
     private static String pickName(RandomAccessFile r, long off, Locale want) throws java.io.IOException {
         r.seek(off + 2);

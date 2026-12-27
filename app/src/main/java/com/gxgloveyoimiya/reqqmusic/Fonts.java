@@ -154,9 +154,11 @@ final class Fonts {
     }
 
     /** 单个字体文件（可变字体设好字重轴）；调用方已持有 cache 锁 */
-    private static android.graphics.fonts.Font font(String spec, int weight) {
+    private static android.graphics.fonts.Font font(String spec, int weight) { return font(spec, weight, file(spec)); }
+
+    /** f：实际读的文件（可以是改过行高的副本） */
+    private static android.graphics.fonts.Font font(String spec, int weight, File f) {
         try {
-            File f = file(spec);
             if (f == null || !f.canRead()) return null;
             int idx = ttcIndex(spec);
             Boolean axis = axisCache.get(spec);
@@ -732,22 +734,96 @@ final class Fonts {
     private static final Map<TextView, Typeface> viewSet = new java.util.WeakHashMap<>();
 
     /**
-     * 给播放卡片上的一个文字控件换字体：QQ音乐 的卡片按文字语言选字体；别的 App 的卡片换回原来的字体。
-     * jaHint：这首歌的歌词是日文（只有汉字的行也按日文）。只在主线程调用。
+     * 播放控件用的字体：把用户选的字体当成系统字体用——行高数值和系统原字体完全一样，控件的排版不会有任何变化。
+     * 缺字时依次到用户选的其他字体里找，最后才是系统字体。做不出来返回 null（不换字体）。
      */
-    static void applyCtrl(TextView tv, boolean qq, boolean jaHint) {
+    static Typeface ctrlTypeface(int lang, Typeface sys) {
+        android.graphics.Paint q = new android.graphics.Paint();
+        q.setTypeface(sys != null ? sys : Typeface.DEFAULT);
+        q.setTextSize(1000);
+        android.graphics.Paint.FontMetrics m = q.getFontMetrics();
+        int weight = sys == null ? 400 : Math.max(100, Math.min(900, Math.round(sys.getWeight() / 100f) * 100));
+        boolean italic = sys != null && sys.isItalic();
+        java.util.LinkedHashSet<String> list = new java.util.LinkedHashSet<>();
+        String[] all = ctrlSpec != null && !ctrlSpec.isEmpty() ? new String[]{ctrlSpec}
+                : new String[]{lang > 0 && lang < LANGS ? lyric[lang] : null, lyric[DEFAULT], lyric[HANS], lyric[HANT], lyric[JA], lyric[KO], lyric[LATIN]};
+        for (String sp : all) if (sp != null && !sp.isEmpty()) list.add(sp);
+        String metrics = Math.round(m.ascent) + "," + Math.round(m.descent) + "," + Math.round(m.leading) + "," + Math.round(m.top) + "," + Math.round(m.bottom);
+        String key = "ctrl\n" + String.join("\n", list) + "|" + weight + "|" + italic + "|" + metrics;
+        synchronized (cache) {
+            if (cache.containsKey(key)) return cache.get(key);
+            android.app.Application app = (android.app.Application) de.robv.android.xposed.XposedHelpers.callStaticMethod(
+                    de.robv.android.xposed.XposedHelpers.findClass("android.app.ActivityThread", null), "currentApplication");
+            if (app == null) return null; // 还没启动好，下次再试
+            Typeface t = null;
+            try {
+                File d = new File(app.getCacheDir(), "reqqmusic_fonts");
+                d.mkdirs();
+                Typeface.CustomFallbackBuilder b = null;
+                for (String sp : list) {
+                    File src = file(sp);
+                    if (src == null || !src.canRead()) continue;
+                    int idx = ttcIndex(sp);
+                    String id = src.getPath() + "|" + src.length() + "|" + src.lastModified() + "|" + idx + "|" + metrics;
+                    File f = new File(d, java.util.UUID.nameUUIDFromBytes(id.getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ".font");
+                    if (f.length() != src.length()
+                            && !FontFile.copyWithMetrics(src, idx, f, -m.ascent / 1000, m.descent / 1000, m.leading / 1000, -m.top / 1000, m.bottom / 1000)) continue;
+                    ctrlFiles.add(f.getName());
+                    android.graphics.fonts.Font ft = font(sp, weight, f);
+                    if (ft == null) continue;
+                    android.graphics.fonts.FontFamily fam = new android.graphics.fonts.FontFamily.Builder(ft).build();
+                    if (b == null) b = new Typeface.CustomFallbackBuilder(fam); else b.addCustomFallback(fam);
+                }
+                if (b != null) t = b.setSystemFallback("sans-serif").setStyle(new android.graphics.fonts.FontStyle(weight, italic
+                        ? android.graphics.fonts.FontStyle.FONT_SLANT_ITALIC : android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT)).build();
+                if (t != null) {
+                    q.setTypeface(t);
+                    android.graphics.Paint.FontMetrics n = q.getFontMetrics();
+                    Log.i(Hook.TAG, "控件字体：系统行高 " + metrics + "，换后 " + Math.round(n.ascent) + "," + Math.round(n.descent) + ","
+                            + Math.round(n.leading) + "," + Math.round(n.top) + "," + Math.round(n.bottom));
+                }
+            } catch (Throwable e) {
+                Log.w(Hook.TAG, "控件字体加载失败: " + e);
+            }
+            cache.put(key, t);
+            return t;
+        }
+    }
+
+    /** 这次用到的副本文件名 */
+    private static final java.util.Set<String> ctrlFiles = Collections.synchronizedSet(new java.util.HashSet<>());
+
+    /** 系统界面启动后在后台先把字体副本做好，免得第一次显示卡片时在主线程复制文件；顺便删掉以前换下来的字体的副本 */
+    static void prepareCtrl() {
+        Thread t = new Thread(() -> {
+            try {
+                for (int i = 0; i < 60; i++) {
+                    Thread.sleep(1000);
+                    if (ctrlTypeface(DEFAULT, Typeface.DEFAULT) == null) continue;
+                    android.app.Application app = (android.app.Application) de.robv.android.xposed.XposedHelpers.callStaticMethod(
+                            de.robv.android.xposed.XposedHelpers.findClass("android.app.ActivityThread", null), "currentApplication");
+                    File[] fs = new File(app.getCacheDir(), "reqqmusic_fonts").listFiles();
+                    // 刚写的可能是别的控件（原字体不同）正在用的，只删一天以前的
+                    if (fs != null) for (File f : fs)
+                        if (!ctrlFiles.contains(f.getName()) && System.currentTimeMillis() - f.lastModified() > 86400000L) f.delete();
+                    return;
+                }
+            } catch (Throwable e) {
+                Log.w(Hook.TAG, "准备控件字体: " + e);
+            }
+        }, "reqqmusic-font");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** 给播放卡片上的一个文字控件换字体；qq 为 false 时换回原来的字体。只在主线程调用 */
+    static void applyCtrl(TextView tv, boolean qq) {
         if (tv == null) return;
         Typeface cur = tv.getTypeface();
         // 系统界面自己改过字体（不是我们上次设的）：以它为新的原字体
         if (!viewOrig.containsKey(tv) || cur != viewSet.get(tv)) viewOrig.put(tv, cur);
         Typeface orig = viewOrig.get(tv);
-        Typeface want = null;
-        if (qq && ctrlOn) {
-            int lang = detect(tv.getText(), jaHint);
-            int w = orig == null ? 400 : orig.getWeight();
-            boolean it = orig != null && orig.isItalic();
-            want = ctrlSpec == null || ctrlSpec.isEmpty() ? lyricTypeface(lang, w, it) : load(ctrlSpec, w, it);
-        }
+        Typeface want = qq && ctrlOn ? ctrlTypeface(mainLang(String.valueOf(tv.getText())), orig) : null;
         if (want == null) want = orig;
         viewSet.put(tv, want);
         if (cur != want) tv.setTypeface(want);

@@ -1456,6 +1456,7 @@ final class ControlRuby {
         n += hookInfoText(cl, "com.android.systemui.statusbar.notification.mediacontrol.MiuiMediaViewControllerImpl", "holder");
         n += hookInfoText(cl, "com.android.systemui.statusbar.notification.mediaisland.MiuiIslandMediaViewBinderImpl", null);
         if (n == 0) return; // 不是系统界面主程序的类加载器（系统界面里还会再加载一次自己），不挂绘制
+        if (fontUi) Fonts.prepareCtrl();
         if (fit) {
             // 卡片换文字不一定走 setInfoText（切歌、暂停时的过渡）：文字一换掉就先恢复原字号，不让歌名带着上一句的小字号出现
             XposedHelpers.findAndHookMethod(TextView.class, "setText", CharSequence.class, TextView.BufferType.class, new XC_MethodHook() {
@@ -1516,32 +1517,31 @@ final class ControlRuby {
                         TextView tv = (TextView) XposedHelpers.getObjectField(holder, "titleText");
                         MediaMetadata mm = md instanceof MediaMetadata ? (MediaMetadata) md : null;
                         // 只处理 QQ音乐 的卡片：别的 App 就算带了同样的标记，也按没有处理（不注音、不缩字号、不做动画）
-                        boolean qq = fromQQ(p.thisObject);
-                        if (!qq) mm = null;
+                        boolean qq = fromQQ(p.thisObject, mm);
+                        TextView ar = null;
+                        try {
+                            ar = (TextView) XposedHelpers.getObjectField(holder, "artistText");
+                        } catch (Throwable ignored) { }
+                        if (!qq) { // 控件是各个播放器共用的：把我们改过的全部还原，别的一概不碰
+                            restore(tv);
+                            restore(ar);
+                            if (rubyUi) update(tv, null);
+                            return;
+                        }
+                        remember(tv);
+                        remember(ar);
                         // 字体先换好：后面缩字号、注音、动画都按换过的字体量
-                        boolean ja = mm != null && mm.containsKey(KEY);
                         if (fontUi) {
-                            Fonts.applyCtrl(tv, qq, ja);
-                            sameHeight(tv);
-                            capHeight(tv);
-                            try {
-                                TextView ar = (TextView) XposedHelpers.getObjectField(holder, "artistText");
-                                Fonts.applyCtrl(ar, qq, ja);
-                                sameHeight(ar);
-                                capHeight(ar);
-                            } catch (Throwable ignored) { }
+                            Fonts.applyCtrl(tv, true);
+                            Fonts.applyCtrl(ar, true);
                         }
                         // QQ音乐 正在把歌词显示在歌名一栏（下面一行是“歌名 · 歌手”）
                         boolean lyric = mm != null && mm.containsKey(KEY_SONG_LEN);
                         if (fitUi) fit(tv, mm != null && mm.containsKey(KEY_FIT)
                                 && sameText(tv, mm.getString(MediaMetadata.METADATA_KEY_TITLE)));
                         if (rubyUi) update(tv, mm);
-                        if (animUi && qq) animate(tv, lyric, lyric ? mm.getString(MediaMetadata.METADATA_KEY_ARTIST) : null);
-                        TextView artist = null;
-                        try {
-                            artist = (TextView) XposedHelpers.getObjectField(holder, "artistText");
-                        } catch (Throwable ignored) {
-                        }
+                        if (animUi) animate(tv, lyric, lyric ? mm.getString(MediaMetadata.METADATA_KEY_ARTIST) : null);
+                        TextView artist = ar;
                         if (artist != null) {
                             if (lyric) styleArtist(artist, mm);
                             // 下面一行“歌名 · 歌手”放不下也稍微缩小字号（只在 QQ音乐 显示歌词时）
@@ -1557,85 +1557,48 @@ final class ControlRuby {
         return n;
     }
 
-    /** 播放卡片上的歌名、歌手控件（换了字体的）：之后系统再给它们设文字时也保持原字体的行高 */
-    private static final Map<TextView, Boolean> cardViews = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
-    private static volatile boolean sameHeightHooked;
-    private static final ThreadLocal<Boolean> ownText = new ThreadLocal<>();
+    /** 控件被我们改动之前的样子 */
+    private static final class Before {
+        final int minH, minLines, gravity;
+        final float size;
 
-    /**
-     * 每一行的高度都按系统原字体算（不管实际用哪种字体画）：换了字体的控件不会变高，
-     * 下面一行不会被挤进播放按钮。歌名一行、两行都一样。
-     */
-    private static void sameHeight(TextView tv) {
+        Before(TextView tv) {
+            minH = tv.getMinHeight();
+            minLines = tv.getMinLines();
+            gravity = tv.getGravity();
+            size = tv.getTextSize();
+        }
+    }
+
+    private static final Map<TextView, Before> before = new java.util.WeakHashMap<>();
+
+    /** 第一次在 QQ音乐 的卡片上动这个控件之前调用 */
+    private static void remember(TextView tv) {
+        if (tv != null && !before.containsKey(tv)) before.put(tv, new Before(tv));
+    }
+
+    /** 这个控件换给别的播放器用了：高度、对齐、字号、字体、行高全部恢复成改动之前的 */
+    private static void restore(TextView tv) {
         if (tv == null) return;
-        android.graphics.Typeface orig = Fonts.ctrlOrig(tv);
-        if (orig == tv.getTypeface()) return; // 没换字体
-        cardViews.put(tv, Boolean.TRUE);
-        if (!sameHeightHooked) {
-            sameHeightHooked = true;
-            XposedHelpers.findAndHookMethod(TextView.class, "setText", CharSequence.class, TextView.BufferType.class, new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam p) {
-                    if (cardViews.isEmpty() || ownText.get() != null) return;
-                    try {
-                        TextView v = (TextView) p.thisObject;
-                        if (!cardViews.containsKey(v)) return;
-                        CharSequence w = withSameHeight((CharSequence) p.args[0], Fonts.ctrlOrig(v));
-                        if (w != null) p.args[0] = w;
-                    } catch (Throwable ignored) {
-                    }
-                }
-            });
+        Before o = before.remove(tv);
+        if (o == null) return; // 没动过
+        Object running = tv.getTag(ANIM_TAG);
+        if (running instanceof android.animation.Animator) ((android.animation.Animator) running).end();
+        lastTitle.remove(tv);
+        lastSong.remove(tv);
+        baseSize.remove(tv);
+        fitText.remove(tv);
+        Fonts.applyCtrl(tv, false);
+        if (tv.getTextSize() != o.size) tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, o.size);
+        // getMinHeight 返回 -1 表示原来是按行数限制的
+        if (tv.getMinHeight() != o.minH) {
+            if (o.minH >= 0) tv.setMinHeight(o.minH); else tv.setMinLines(Math.max(0, o.minLines));
         }
-        CharSequence w = withSameHeight(tv.getText(), orig);
-        if (w == null) return;
-        ownText.set(Boolean.TRUE);
-        try { tv.setText(w); } finally { ownText.remove(); }
+        if (tv.getGravity() != o.gravity) tv.setGravity(o.gravity);
     }
 
-    /** 加上“行高按原字体”；已经有了或是空文字返回 null */
-    private static CharSequence withSameHeight(CharSequence cs, android.graphics.Typeface orig) {
-        if (cs == null || cs.length() == 0) return null;
-        if (cs instanceof android.text.Spanned && ((android.text.Spanned) cs).getSpans(0, cs.length(), PlayerTitle.SameHeight.class).length > 0) return null;
-        android.text.SpannableString ss = new android.text.SpannableString(cs);
-        ss.setSpan(new PlayerTitle.SameHeight(orig), 0, ss.length(), android.text.Spanned.SPAN_INCLUSIVE_INCLUSIVE);
-        return ss;
-    }
-
-    /** 控件 → 系统原本的最大高度 */
-    private static final Map<TextView, Integer> origMaxH = new java.util.WeakHashMap<>();
-
-    /**
-     * 换了字体的控件不比原字体时高：自定义字体的行高常比系统字体大，控件被撑高后，
-     * 下面的歌手、专辑一行就挤进了播放按钮。按原字体算出原本的高度封顶，文字竖直居中。
-     */
-    private static void capHeight(TextView tv) {
-        if (tv == null) return;
-        android.graphics.Typeface orig = Fonts.ctrlOrig(tv);
-        if (!origMaxH.containsKey(tv)) origMaxH.put(tv, tv.getMaxHeight());
-        if (orig == tv.getTypeface()) { // 没换字体：恢复原样
-            Integer m = origMaxH.get(tv);
-            if (m != null && tv.getMaxHeight() != m) tv.setMaxHeight(m);
-            return;
-        }
-        Float b = baseSize.get(tv);
-        android.text.TextPaint p = new android.text.TextPaint(tv.getPaint());
-        p.setTextSize(b != null ? b : tv.getTextSize());
-        p.setTypeface(orig);
-        android.graphics.Paint.FontMetricsInt fm = p.getFontMetricsInt();
-        int line = tv.getIncludeFontPadding() ? fm.bottom - fm.top : fm.descent - fm.ascent;
-        int lines = Math.max(1, Math.min(tv.getMaxLines(), 2));
-        int h = line * lines + tv.getCompoundPaddingTop() + tv.getCompoundPaddingBottom();
-        Integer m = origMaxH.get(tv);
-        if (m != null && m < h) h = m;
-        if (tv.getMaxHeight() != h) {
-            tv.setMaxHeight(h);
-            tv.setGravity((tv.getGravity() & ~android.view.Gravity.VERTICAL_GRAVITY_MASK) | android.view.Gravity.CENTER_VERTICAL);
-        }
-    }
-
-    /** 这张播放卡片是不是 QQ音乐 的；看不出来时按是处理（保持原来的行为） */
-    private static boolean fromQQ(Object ctrl) {
+    /** 这张播放卡片是不是 QQ音乐 的；看不出是哪个 App 时，只有带着我们的标记才算 */
+    private static boolean fromQQ(Object ctrl, MediaMetadata mm) {
         String pkg = null;
         try {
             Object mc = XposedHelpers.getObjectField(ctrl, "mediaController");
@@ -1647,7 +1610,8 @@ final class ControlRuby {
             if (data != null) pkg = (String) XposedHelpers.getObjectField(data, "packageName");
         } catch (Throwable ignored) {
         }
-        return pkg == null || pkg.equals("com.tencent.qqmusic");
+        if (pkg == null) return mm != null && (mm.containsKey(KEY) || mm.containsKey(KEY_FIT) || mm.containsKey(KEY_SONG_LEN));
+        return pkg.equals("com.tencent.qqmusic");
     }
 
     /** 卡片显示的文字就是这份媒体信息里的歌名（卡片会去掉首尾空白） */
@@ -1717,12 +1681,18 @@ final class ControlRuby {
         if (Math.abs(tv.getTextSize() - target) >= 0.5f) tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, target);
     }
 
-    /** 第一次在原字号下排好版时，记下高度并锁住；文字竖直居中 */
+    /** 缩小字号后控件不变矮：最小高度设成系统原字体、原字号的一行高（不能用当时的实际高度，那可能是被撑高过的）；文字竖直居中 */
     private static void lockHeight(TextView tv, float b) {
-        if (tv.getTextSize() == b && tv.getHeight() > 0 && tv.getMinHeight() < tv.getHeight()) {
-            tv.setMinHeight(tv.getHeight());
-            tv.setGravity((tv.getGravity() & ~android.view.Gravity.VERTICAL_GRAVITY_MASK) | android.view.Gravity.CENTER_VERTICAL);
-        }
+        android.graphics.Typeface orig = Fonts.ctrlOrig(tv);
+        Paint q = new Paint();
+        q.setTypeface(orig != null ? orig : android.graphics.Typeface.DEFAULT);
+        q.setTextSize(b);
+        Paint.FontMetricsInt fm = q.getFontMetricsInt();
+        int h = (tv.getIncludeFontPadding() ? fm.bottom - fm.top : fm.descent - fm.ascent)
+                + tv.getCompoundPaddingTop() + tv.getCompoundPaddingBottom();
+        if (tv.getMinHeight() == h) return;
+        tv.setMinHeight(h);
+        tv.setGravity((tv.getGravity() & ~android.view.Gravity.VERTICAL_GRAVITY_MASK) | android.view.Gravity.CENTER_VERTICAL);
     }
 
     /** “歌名 · 歌手”：歌名粗、歌手细，一眼分得开（只改这个控件里的显示，不改媒体信息） */
