@@ -202,6 +202,8 @@ class SettingsActivity : LocalizedActivity() {
         @JvmField
         val KEY_FONT_LYRIC_LANG = arrayOf("font_lyric_default", "font_lyric_ja", "font_lyric_zh_hans", "font_lyric_zh_hant", "font_lyric_latin", "font_lyric_ko")
         const val KEY_FONT_CTRL = "font_ctrl"
+        /** 字体页“我的搭配”：歌词各语言的字体写法，换行分隔 */
+        const val KEY_FONT_PRESET_MINE = "font_preset_mine"
         /** 播放控件字体；空 = 跟随歌词字体 */
         const val KEY_FONT_CTRL_SPEC = "font_ctrl_spec"
         const val KEY_FLOATING_NAV = "floating_nav"
@@ -742,8 +744,10 @@ private fun FeatureGroupPage(index: Int, prefs: SharedPreferences, enabledCount:
                     }
                 }
                 2 -> item {
-                    Spacer(Modifier.height(12.dp))
-                    Group { FontPrefs(prefs, onChange) }
+                    Column {
+                        Spacer(Modifier.height(12.dp))
+                        FontPrefs(prefs, onChange)
+                    }
                 }
                 else -> {
                     item {

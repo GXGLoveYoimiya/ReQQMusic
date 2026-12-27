@@ -225,4 +225,20 @@
     <string name="settings_restart_systemui">システム UI を再起動</string>
     <string name="settings_restart_systemui_done">システム UI を再起動しました</string>
     <string name="settings_restart_systemui_failed">システム UI を再起動できませんでした（root 権限が必要です）</string>
+    <string name="font_preview">プレビュー</string>
+    <string name="font_group_presets">プリセット</string>
+    <string name="font_preset_system_summary">歌詞にシステムフォントを使います</string>
+    <string name="font_preset_noto_sans">源ノ角ゴシック</string>
+    <string name="font_preset_noto_serif">源ノ明朝</string>
+    <string name="font_preset_mine">マイセット</string>
+    <string name="font_preset_save">現在の組み合わせを保存</string>
+    <string name="font_preset_save_summary">現在の歌詞フォントを「マイセット」として保存します。他のプリセットを適用するときも、保存していない組み合わせは自動的にここへ保存されます</string>
+    <string name="font_preset_saved">「マイセット」に保存しました</string>
+    <string name="font_preset_applied">「%1$s」を適用しました。QQ音楽 の再起動後に反映されます</string>
+    <string name="font_group_lyric">歌詞</string>
+    <string name="font_group_ctrl">メディアコントロール</string>
+    <string name="font_group_ui">QQ音楽 の画面</string>
+    <string name="font_lang_default_long">デフォルト（個別に設定していない言語）</string>
+    <string name="font_pick_supported">%1$s に対応するフォント</string>
+    <string name="font_pick_other">その他のフォント</string>
 </resources>

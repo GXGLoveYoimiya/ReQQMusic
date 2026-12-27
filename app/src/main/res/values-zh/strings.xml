@@ -225,4 +225,20 @@
     <string name="settings_restart_systemui">重新启动系统界面</string>
     <string name="settings_restart_systemui_done">已重新启动系统界面</string>
     <string name="settings_restart_systemui_failed">无法重新启动系统界面（需要 Root 权限）</string>
+    <string name="font_preview">预览</string>
+    <string name="font_group_presets">预设</string>
+    <string name="font_preset_system_summary">歌词使用系统字体</string>
+    <string name="font_preset_noto_sans">思源黑体</string>
+    <string name="font_preset_noto_serif">思源宋体</string>
+    <string name="font_preset_mine">我的搭配</string>
+    <string name="font_preset_save">保存当前搭配</string>
+    <string name="font_preset_save_summary">把现在的歌词字体存为“我的搭配”。套用其他预设时，未保存的自定义搭配也会自动存到这里</string>
+    <string name="font_preset_saved">已保存为“我的搭配”</string>
+    <string name="font_preset_applied">已套用“%1$s”，重启 QQ音乐 后生效</string>
+    <string name="font_group_lyric">歌词</string>
+    <string name="font_group_ctrl">播放控件</string>
+    <string name="font_group_ui">QQ音乐 界面</string>
+    <string name="font_lang_default_long">默认（未单独设置的语言）</string>
+    <string name="font_pick_supported">支持%1$s的字体</string>
+    <string name="font_pick_other">其他字体</string>
 </resources>

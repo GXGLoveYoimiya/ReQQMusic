@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -45,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -184,10 +186,57 @@ private fun importFont(ctx: Context, uri: Uri): String? {
  * 字体设置：三个独立开关（默认都关）。
  * 界面字体 → 一项字体；歌词字体 → 默认 + 五种语言各一项；播放控件字体 → 一项（默认跟随歌词字体）。
  */
+/** 一套搭配好的歌词字体：名字 + 各语言的字体写法（顺序同 Fonts 的常量） */
+private class Preset(val name: String, val specs: List<String>)
+
+/** 系统字体文件（HyperOS 放在 /system/fonts 或 /product/fonts） */
+private fun sysFont(name: String): File? =
+    listOf("/system/fonts/", "/product/fonts/").map { File(it + name) }.firstOrNull { it.canRead() }
+
+/** 字体集（.ttc）里英文名以 suffix 结尾的那个字体的序号；找不到返回 -1 */
+private fun ttcIndexOf(f: File, suffix: String): Int {
+    for (i in 0 until 8) {
+        val ff = FontFile.read(f, i, Locale.ENGLISH) ?: return -1
+        if (ff.family.endsWith(suffix)) return i
+    }
+    return -1
+}
+
+/** 手机上有的预设（缺文件的不列） */
+private fun loadPresets(ctx: Context): List<Preset> {
+    val out = ArrayList<Preset>()
+    fun sys(f: File?, idx: Int = 0) = if (f == null || idx < 0) null else Fonts.SYS + f.path + "#" + idx
+    // MiSans：小米系统字体，各语言都有
+    run {
+        val sc = sys(sysFont("MiSansVF.ttf")); val ja = sys(sysFont("MiSansJapaneseVF.ttf"))
+        val tc = sys(sysFont("MiSansTCVF.ttf")); val la = sys(sysFont("MiSansLatinVF.ttf")); val ko = sys(sysFont("MiSansKoreanVF.ttf"))
+        if (sc != null && ja != null) out += Preset("MiSans", listOf(sc, ja, sc, tc ?: "", la ?: "", ko ?: ""))
+    }
+    // 思源黑体、思源宋体（Noto Sans / Serif CJK）：一个字体集里按语言分几套字形
+    for ((file, latin, name) in listOf(
+        Triple("NotoSansCJK-Regular.ttc", null, R.string.font_preset_noto_sans),
+        Triple("NotoSerifCJK-Regular.ttc", "NotoSerif-Regular.ttf", R.string.font_preset_noto_serif),
+    )) {
+        val f = sysFont(file) ?: continue
+        val ja = sys(f, ttcIndexOf(f, "JP")) ?: continue
+        val sc = sys(f, ttcIndexOf(f, "SC")) ?: ja
+        val tc = sys(f, ttcIndexOf(f, "TC")) ?: ""
+        val ko = sys(f, ttcIndexOf(f, "KR")) ?: ""
+        val la = latin?.let { sys(sysFont(it)) } ?: ""
+        out += Preset(ctx.getString(name), listOf(sc, ja, sc, tc, la, ko))
+    }
+    return out
+}
+
+/** 预览用的几行字：各语言一行（顺序同 Fonts 的常量，默认那行用中文） */
+private val SAMPLE = arrayOf("晴天 · 夜曲", "夜に駆ける · 群青", "晴天 · 稻香", "晴天 · 說好不哭", "Shape of You", "봄날 · 밤편지")
+
 @Composable
 internal fun FontPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    // 预览要读导入的字体：画第一帧之前就设好目录（Fonts 会把读不到的结果缓存住）
+    remember { if (Fonts.dir == null) Fonts.dir = fontDir(ctx); 0 }
     var uiOn by remember { mutableStateOf(prefs.getBoolean(SettingsActivity.KEY_FONT_UI, false)) }
     var lyricOn by remember { mutableStateOf(prefs.getBoolean(SettingsActivity.KEY_FONT_LYRIC, false)) }
     var ctrlOn by remember { mutableStateOf(prefs.getBoolean(SettingsActivity.KEY_FONT_CTRL, false)) }
@@ -202,20 +251,45 @@ internal fun FontPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
         if (i >= 0) specs[i] = key to v
         prefs.edit().putString(key, v).commit()
     }
+    fun lyricSpecs() = SettingsActivity.KEY_FONT_LYRIC_LANG.map { spec(it) }
     var fonts by remember { mutableStateOf<List<FontItem>?>(null) }
+    var presets by remember { mutableStateOf<List<Preset>>(emptyList()) }
     var reload by remember { mutableIntStateOf(0) }
-    val needList = uiOn || lyricOn || ctrlOn
-    LaunchedEffect(needList, reload) {
-        if (needList) fonts = withContext(Dispatchers.IO) { loadFonts(ctx) }
+    LaunchedEffect(reload) {
+        fonts = withContext(Dispatchers.IO) { loadFonts(ctx) }
     }
-    /** 正在为哪一项选字体：键 + 列表第一项的文字（系统默认 / 与默认相同 / 跟随歌词字体） */
-    var picking by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    LaunchedEffect(Unit) {
+        presets = withContext(Dispatchers.IO) { loadPresets(ctx) }
+    }
+    var mine by remember { mutableStateOf(prefs.getString(SettingsActivity.KEY_FONT_PRESET_MINE, "") ?: "") }
+    /** 正在为哪一项选字体：键、列表第一项的文字（系统默认 / 与默认相同 / 跟随歌词字体）、优先列出支持哪种语言的字体（-1 不限） */
+    var picking by remember { mutableStateOf<Triple<String, Int, Int>?>(null) }
 
     fun nameOf(spec: String, empty: Int): String {
         if (spec.isEmpty()) return ctx.getString(empty)
         fonts?.firstOrNull { it.spec == spec }?.let { return it.name }
         val f = Fonts.file(spec)
         return f?.name?.replaceFirst(Regex("\\.[^.]+$"), "") ?: spec
+    }
+
+    fun applyPreset(name: String, list: List<String>) {
+        // 现在的搭配不是任何预设时，先存成“我的搭配”，免得自己配的字体被一下覆盖掉
+        val now = lyricSpecs()
+        if (now.any { it.isNotEmpty() } && presets.none { it.specs == now } && now != list) {
+            mine = now.joinToString("\n")
+            prefs.edit().putString(SettingsActivity.KEY_FONT_PRESET_MINE, mine).commit()
+        }
+        val e = prefs.edit()
+        SettingsActivity.KEY_FONT_LYRIC_LANG.forEachIndexed { i, k ->
+            val v = list.getOrElse(i) { "" }
+            val j = specs.indexOfFirst { it.first == k }
+            if (j >= 0) specs[j] = k to v
+            e.putString(k, v)
+        }
+        e.putBoolean(SettingsActivity.KEY_FONT_LYRIC, true).commit()
+        lyricOn = true
+        onChange()
+        Toast.makeText(ctx, ctx.getString(R.string.font_preset_applied, name), Toast.LENGTH_SHORT).show()
     }
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -238,46 +312,109 @@ internal fun FontPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
         }
     }
 
-    SwitchPreference(
-        title = stringResource(R.string.pref_font_ui),
-        summary = stringResource(R.string.pref_font_ui_summary),
-        startAction = { RowIcon(MiuixIcons.Regular.Image) },
-        checked = uiOn,
-        onCheckedChange = { v -> uiOn = v; prefs.edit().putBoolean(SettingsActivity.KEY_FONT_UI, v).commit(); onChange() },
-    )
-    if (uiOn) ArrowPreference(
-        title = stringResource(R.string.pref_font_ui_pick),
-        summary = nameOf(spec(SettingsActivity.KEY_FONT_UI_SPEC), R.string.font_system_default),
-        onClick = { picking = SettingsActivity.KEY_FONT_UI_SPEC to R.string.font_system_default },
-    )
-    SwitchPreference(
-        title = stringResource(R.string.pref_font_lyric),
-        summary = stringResource(R.string.pref_font_lyric_summary),
-        startAction = { RowIcon(MiuixIcons.Regular.Music) },
-        checked = lyricOn,
-        onCheckedChange = { v -> lyricOn = v; prefs.edit().putBoolean(SettingsActivity.KEY_FONT_LYRIC, v).commit(); onChange() },
-    )
-    if (lyricOn) for (i in 0 until Fonts.LANGS) {
-        val key = SettingsActivity.KEY_FONT_LYRIC_LANG[i]
-        val empty = if (i == 0) R.string.font_system_default else R.string.font_same_as_default
-        ArrowPreference(
-            title = stringResource(LANG_NAMES[i]),
-            summary = nameOf(spec(key), empty),
-            onClick = { picking = key to empty },
+    // ---- 预览：用现在选的字体显示各语言的示例
+    FontCard {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(stringResource(R.string.font_preview), fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            val cur = lyricSpecs()
+            for (i in 1 until Fonts.LANGS) {
+                val tf = remember(cur, lyricOn, fonts) {
+                    if (!lyricOn) null else runCatching { Fonts.loadChain(arrayOf(cur[i], cur[0]), 400, false) }.getOrNull()
+                }
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(LANG_NAMES[i]), fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.width(92.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(SAMPLE[i], fontSize = 18.sp, fontFamily = tf?.let { ComposeFontFamily(it) }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+
+    // ---- 预设：一键套用一整套歌词字体
+    SmallTitle(stringResource(R.string.font_group_presets))
+    FontCard {
+        val cur = lyricSpecs()
+        FontRow(stringResource(R.string.font_system_default), stringResource(R.string.font_preset_system_summary), null,
+            lyricOn && cur.all { it.isEmpty() }) {
+            applyPreset(ctx.getString(R.string.font_system_default), List(Fonts.LANGS) { "" })
+        }
+        for (pr in presets) {
+            val tf = remember(pr) { runCatching { Fonts.loadChain(arrayOf(pr.specs[1], pr.specs[2], pr.specs[0]), 400, false) }.getOrNull() }
+            FontRow(pr.name, SAMPLE[1] + " · " + SAMPLE[2].substringBefore(" ·"), null, lyricOn && cur == pr.specs, summaryFont = tf) {
+                applyPreset(pr.name, pr.specs)
+            }
+        }
+        val mineList = if (mine.isEmpty()) null else mine.split('\n').let { l -> List(Fonts.LANGS) { l.getOrElse(it) { "" } } }
+        val mineName = stringResource(R.string.font_preset_mine)
+        if (mineList != null) {
+            val tf = remember(mineList) { runCatching { Fonts.loadChain(arrayOf(mineList[1], mineList[2], mineList[0]), 400, false) }.getOrNull() }
+            FontRow(mineName, SAMPLE[1] + " · " + SAMPLE[2].substringBefore(" ·"), null, lyricOn && cur == mineList, summaryFont = tf) {
+                applyPreset(mineName, mineList)
+            }
+        }
+        // 把现在的搭配存成“我的搭配”（只有一个，再存就覆盖）
+        val savedMsg = stringResource(R.string.font_preset_saved)
+        FontRow(stringResource(R.string.font_preset_save), stringResource(R.string.font_preset_save_summary), null, false, accent = true) {
+            mine = lyricSpecs().joinToString("\n")
+            prefs.edit().putString(SettingsActivity.KEY_FONT_PRESET_MINE, mine).commit()
+            Toast.makeText(ctx, savedMsg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ---- 歌词
+    SmallTitle(stringResource(R.string.font_group_lyric))
+    FontCard {
+        SwitchPreference(
+            title = stringResource(R.string.pref_font_lyric),
+            summary = stringResource(R.string.pref_font_lyric_summary),
+            startAction = { RowIcon(MiuixIcons.Regular.Music) },
+            checked = lyricOn,
+            onCheckedChange = { v -> lyricOn = v; prefs.edit().putBoolean(SettingsActivity.KEY_FONT_LYRIC, v).commit(); onChange() },
+        )
+        if (lyricOn) for (i in 0 until Fonts.LANGS) {
+            val key = SettingsActivity.KEY_FONT_LYRIC_LANG[i]
+            val empty = if (i == 0) R.string.font_system_default else R.string.font_same_as_default
+            ArrowPreference(
+                title = stringResource(if (i == 0) R.string.font_lang_default_long else LANG_NAMES[i]),
+                summary = nameOf(spec(key), empty),
+                onClick = { picking = Triple(key, empty, if (i == 0) -1 else i) },
+            )
+        }
+    }
+
+    // ---- 播放控件
+    SmallTitle(stringResource(R.string.font_group_ctrl))
+    FontCard {
+        SwitchPreference(
+            title = stringResource(R.string.pref_font_ctrl),
+            summary = stringResource(R.string.pref_font_ctrl_summary),
+            startAction = { RowIcon(MiuixIcons.Regular.Album) },
+            checked = ctrlOn,
+            onCheckedChange = { v -> ctrlOn = v; prefs.edit().putBoolean(SettingsActivity.KEY_FONT_CTRL, v).commit(); onChange() },
+        )
+        if (ctrlOn) ArrowPreference(
+            title = stringResource(R.string.pref_font_ctrl_pick),
+            summary = nameOf(spec(SettingsActivity.KEY_FONT_CTRL_SPEC), R.string.font_follow_lyric),
+            onClick = { picking = Triple(SettingsActivity.KEY_FONT_CTRL_SPEC, R.string.font_follow_lyric, -1) },
         )
     }
-    SwitchPreference(
-        title = stringResource(R.string.pref_font_ctrl),
-        summary = stringResource(R.string.pref_font_ctrl_summary),
-        startAction = { RowIcon(MiuixIcons.Regular.Album) },
-        checked = ctrlOn,
-        onCheckedChange = { v -> ctrlOn = v; prefs.edit().putBoolean(SettingsActivity.KEY_FONT_CTRL, v).commit(); onChange() },
-    )
-    if (ctrlOn) ArrowPreference(
-        title = stringResource(R.string.pref_font_ctrl_pick),
-        summary = nameOf(spec(SettingsActivity.KEY_FONT_CTRL_SPEC), R.string.font_follow_lyric),
-        onClick = { picking = SettingsActivity.KEY_FONT_CTRL_SPEC to R.string.font_follow_lyric },
-    )
+
+    // ---- QQ音乐 界面
+    SmallTitle(stringResource(R.string.font_group_ui))
+    FontCard {
+        SwitchPreference(
+            title = stringResource(R.string.pref_font_ui),
+            summary = stringResource(R.string.pref_font_ui_summary),
+            startAction = { RowIcon(MiuixIcons.Regular.Image) },
+            checked = uiOn,
+            onCheckedChange = { v -> uiOn = v; prefs.edit().putBoolean(SettingsActivity.KEY_FONT_UI, v).commit(); onChange() },
+        )
+        if (uiOn) ArrowPreference(
+            title = stringResource(R.string.pref_font_ui_pick),
+            summary = nameOf(spec(SettingsActivity.KEY_FONT_UI_SPEC), R.string.font_system_default),
+            onClick = { picking = Triple(SettingsActivity.KEY_FONT_UI_SPEC, R.string.font_system_default, Fonts.HANS) },
+        )
+    }
 
     val target = picking
     OverlayDialog(
@@ -288,6 +425,10 @@ internal fun FontPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
         if (target != null) {
             val cur = spec(target.first)
             val list = fonts
+            val lang = target.third
+            // 支持这种语言的排前面，其余放到“其他字体”下
+            val fit = list?.filter { lang < 0 || lang in it.langs }.orEmpty()
+            val rest = list?.filter { lang >= 0 && lang !in it.langs }.orEmpty()
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
                 item {
                     FontRow(stringResource(target.second), null, null, cur.isEmpty()) { setSpec(target.first, ""); picking = null }
@@ -304,10 +445,13 @@ internal fun FontPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(16.dp),
                     )
-                } else items(list, key = { it.spec }) { f ->
-                    val langs = f.langs.joinToString(" · ") { ctx.getString(LANG_NAMES[it]) }
-                    val sub = if (f.imported) ctx.getString(R.string.font_imported) + " · " + langs else langs
-                    FontRow(f.name, sub, f.preview, cur == f.spec) { setSpec(target.first, f.spec); picking = null }
+                } else {
+                    if (lang >= 0) item { PickHeader(ctx.getString(R.string.font_pick_supported, ctx.getString(LANG_NAMES[lang]))) }
+                    items(fit, key = { "a" + it.spec }) { f -> PickRow(ctx, f, cur) { setSpec(target.first, f.spec); picking = null } }
+                    if (rest.isNotEmpty()) {
+                        item { PickHeader(stringResource(R.string.font_pick_other)) }
+                        items(rest, key = { "b" + it.spec }) { f -> PickRow(ctx, f, cur) { setSpec(target.first, f.spec); picking = null } }
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -316,10 +460,32 @@ internal fun FontPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
     }
 }
 
+/** 字体页的一组：圆角卡片 */
 @Composable
-private fun FontRow(title: String, summary: String?, typeface: Typeface?, selected: Boolean, onClick: () -> Unit) {
+private fun FontCard(content: @Composable () -> Unit) {
+    top.yukonga.miuix.kmp.basic.Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp)) { content() }
+}
+
+@Composable
+private fun PickHeader(text: String) {
+    Text(text, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 2.dp))
+}
+
+@Composable
+private fun PickRow(ctx: Context, f: FontItem, cur: String, onClick: () -> Unit) {
+    val langs = f.langs.joinToString(" · ") { ctx.getString(LANG_NAMES[it]) }
+    val sub = if (f.imported) ctx.getString(R.string.font_imported) + " · " + langs else langs
+    FontRow(f.name, sub, f.preview, cur == f.spec, onClick = onClick)
+}
+
+@Composable
+private fun FontRow(
+    title: String, summary: String?, typeface: Typeface?, selected: Boolean,
+    summaryFont: Typeface? = null, accent: Boolean = false, onClick: () -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -329,11 +495,12 @@ private fun FontRow(title: String, summary: String?, typeface: Typeface?, select
                 fontFamily = typeface?.let { ComposeFontFamily(it) },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                color = if (selected || accent) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
             )
             if (summary != null) Text(
                 summary,
-                fontSize = 13.sp,
+                fontSize = if (summaryFont != null) 15.sp else 13.sp,
+                fontFamily = summaryFont?.let { ComposeFontFamily(it) },
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(top = 2.dp),
             )

@@ -225,4 +225,20 @@
     <string name="settings_restart_systemui">Restart System UI</string>
     <string name="settings_restart_systemui_done">System UI restarted</string>
     <string name="settings_restart_systemui_failed">Couldn’t restart System UI (root access is required)</string>
+    <string name="font_preview">Preview</string>
+    <string name="font_group_presets">Presets</string>
+    <string name="font_preset_system_summary">Lyrics use the system font</string>
+    <string name="font_preset_noto_sans">Noto Sans CJK</string>
+    <string name="font_preset_noto_serif">Noto Serif CJK</string>
+    <string name="font_preset_mine">My combination</string>
+    <string name="font_preset_save">Save current combination</string>
+    <string name="font_preset_save_summary">Saves the current lyric fonts as \"My combination\". Unsaved custom fonts are also saved here automatically when you apply another preset</string>
+    <string name="font_preset_saved">Saved as \"My combination\"</string>
+    <string name="font_preset_applied">Applied \"%1$s\". Takes effect after restarting QQ Music</string>
+    <string name="font_group_lyric">Lyrics</string>
+    <string name="font_group_ctrl">Media controls</string>
+    <string name="font_group_ui">QQ Music interface</string>
+    <string name="font_lang_default_long">Default (languages without their own font)</string>
+    <string name="font_pick_supported">Fonts that support %1$s</string>
+    <string name="font_pick_other">Other fonts</string>
 </resources>
