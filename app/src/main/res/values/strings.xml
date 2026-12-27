@@ -217,9 +217,9 @@
     <string name="pref_title_ruby_summary">Shows readings above Japanese song titles and artist names on the cover and lyrics pages. Requires \"Furigana for Japanese lyrics\"; takes effect after restarting QQ Music</string>
     <string name="group_title">Title and artist</string>
     <string name="pref_title_notes">Translations in brackets</string>
-    <string name="pref_title_notes_summary">Chinese translations and notes in brackets after the song title and artist on the playback page, such as \"記憶の旅 (记忆之旅)\". With \"Small, below\" or \"Hide\", only the original name is shown, for example \"初音ミク\" instead of \"初音未来 (初音ミク)\". Media controls always show only the original name. Takes effect after restarting QQ Music</string>
+    <string name="pref_title_notes_summary">Chinese translations and notes in brackets after the song title and artist on the playback page, such as \"記憶の旅 (记忆之旅)\". With \"Show smaller\", the original name is shown first, the title\'s translation appears in small text below and the artist\'s in small text after the name. With \"Hide\", only the original name is shown. For example, \"初音未来 (初音ミク)\" is shown as \"初音ミク\". Media controls always show only the original name. Takes effect after restarting QQ Music</string>
     <string name="title_notes_show">Show</string>
-    <string name="title_notes_small">Small, below</string>
+    <string name="title_notes_small">Show smaller</string>
     <string name="title_notes_hide">Hide</string>
     <string name="settings_restart_title">Restart</string>
     <string name="settings_restart_systemui">Restart System UI</string>

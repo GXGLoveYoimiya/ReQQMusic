@@ -88,8 +88,8 @@ final class PlayerTitle {
                     if (k < 0) {
                         k = idKind(tv);
                         if (k == 0) return;
-                        tv.setTag(TAG_RAW, in);
-                    }
+                        tv.setTag(TAG_RAW, in == null ? "" : in);
+                    } else tv.setTag(TAG_RAW, null); // 放进容器后 QQ 又设了文字：之前记下的作废
                     if (k <= 2 && in != null && !(in instanceof Spanned && ((Spanned) in).getSpans(0, in.length(), Ruby.class).length > 0)) {
                         CharSequence shaped = shape(in.toString(), k == 1);
                         if (shaped != null) p.args[0] = shaped;
@@ -110,10 +110,11 @@ final class PlayerTitle {
                         tv.post(() -> {
                             try {
                                 Object raw = tv.getTag(TAG_RAW);
+                                if (!(raw instanceof CharSequence)) return; // 之后又设过文字，已经处理过了
                                 tv.setTag(TAG_RAW, null);
-                                CharSequence t = raw instanceof CharSequence ? (CharSequence) raw : tv.getText();
+                                CharSequence t = (CharSequence) raw;
                                 int k2 = kind(tv);
-                                if (k2 > 0 && t != null) tv.setText(t.toString());
+                                if (k2 > 0) { if (t.length() > 0) tv.setText(t.toString()); }
                                 else if (k2 == 0 && raw != null) { // 不是播放页的控件：文字和字体还原
                                     own.set(Boolean.TRUE);
                                     try {
@@ -501,14 +502,18 @@ final class PlayerTitle {
             } else if (notes != 0 && LyricTitle.originalName(in, seg)) {
                 out.delete(segStart, out.length());
                 out.append(in);
-                if (notes == 1) under.add(seg);
+                if (notes == 1) {
+                    if (title) under.add(seg);
+                    else smallNote(out, seg); // 歌手下面是歌词那一行（带注音），放不下：小字跟在名字后面
+                }
                 changed = true;
             } else if (chineseNote(in)) {
                 if (notes == 2) {
                     out.delete(segEnd, out.length());
                 } else if (notes == 1) {
                     out.delete(segEnd, out.length());
-                    under.add(in);
+                    if (title) under.add(in);
+                    else smallNote(out, in);
                 } else {
                     int st = out.length();
                     out.append(text, i, close + 1);
@@ -530,7 +535,19 @@ final class PlayerTitle {
         return out;
     }
 
-    /** 整理后的歌名、歌手 → 显示在它下面的小字翻译 */
+    /** 在后面接一段小字翻译：(当山真玲)，用中文字体 */
+    private static void smallNote(android.text.SpannableStringBuilder out, String note) {
+        out.append(' ');
+        int st = out.length();
+        out.append('(').append(note).append(')');
+        if (font) {
+            Typeface hans = Fonts.lyricTypeface(Fonts.HANS, 400, false);
+            if (hans != null) out.setSpan(new android.text.style.TypefaceSpan(hans), st, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        out.setSpan(new android.text.style.RelativeSizeSpan(0.72f), st, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    /** 整理后的歌名 → 显示在它下面的小字翻译 */
     private static final Map<String, String> belowText = Collections.synchronizedMap(new java.util.HashMap<>());
 
     /** 在控件下方画一行小字（翻译）：画在和下一行之间的空隙里，不改变布局 */

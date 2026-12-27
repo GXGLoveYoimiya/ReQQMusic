@@ -137,7 +137,7 @@ final class LyricTitle {
             else if (b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS || b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A || ch == '々') han = true;
             else if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) latin = true;
             else if (b == Character.UnicodeBlock.HANGUL_SYLLABLES) hangul = true;
-            else if (!Character.isDigit(ch)) other = true;
+            else if (Character.isLetter(ch)) other = true; // 别的文字（标点、～、！之类不算）
         }
         if (other) return false;
         if (kana && !han && !latin && !hangul) return true;          // 读音：(ヨアソビ)
