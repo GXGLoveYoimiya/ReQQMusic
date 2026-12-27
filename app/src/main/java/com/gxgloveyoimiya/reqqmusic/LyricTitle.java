@@ -84,7 +84,7 @@ final class LyricTitle {
                     // 初音未来 (初音ミク)：括号里是日文原名，外面是中文译名，改成只显示原名
                     int st = segmentStart(out);
                     out.setLength(st);
-                    if (st > 0 && out.charAt(st - 1) != ' ') out.append(' ');
+                    if (st > 0 && " /、".indexOf(out.charAt(st - 1)) < 0) out.append(' ');
                     out.append(in);
                     i = close + 1;
                     continue;

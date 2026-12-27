@@ -61,7 +61,7 @@
     <string name="match_done">已匹配为 %1$s</string>
     <string name="match_failed">匹配失败：%1$s</string>
     <string name="settings_section_general">通用</string>
-    <string name="settings_restart_confirm">QQ音乐 将被强制停止并重新启动，当前播放将中断。</string>
+    <string name="settings_restart_confirm">修改设置后，重新启动对应的程序即可生效。重新启动 QQ音乐 会中断当前播放；重新启动系统界面时，状态栏和通知栏会短暂消失</string>
     <string name="nav_home">主页</string>
     <string name="nav_features">功能</string>
     <string name="info_module">模块版本</string>
@@ -221,4 +221,8 @@
     <string name="title_notes_show">照常显示</string>
     <string name="title_notes_small">小字显示</string>
     <string name="title_notes_hide">隐藏</string>
+    <string name="settings_restart_title">重新启动</string>
+    <string name="settings_restart_systemui">重新启动系统界面</string>
+    <string name="settings_restart_systemui_done">已重新启动系统界面</string>
+    <string name="settings_restart_systemui_failed">无法重新启动系统界面（需要 Root 权限）</string>
 </resources>

@@ -1522,7 +1522,12 @@ final class ControlRuby {
                         boolean ja = mm != null && mm.containsKey(KEY);
                         if (fontUi) {
                             Fonts.applyCtrl(tv, qq, ja);
-                            try { Fonts.applyCtrl((TextView) XposedHelpers.getObjectField(holder, "artistText"), qq, ja); } catch (Throwable ignored) { }
+                            capHeight(tv);
+                            try {
+                                TextView ar = (TextView) XposedHelpers.getObjectField(holder, "artistText");
+                                Fonts.applyCtrl(ar, qq, ja);
+                                capHeight(ar);
+                            } catch (Throwable ignored) { }
                         }
                         // QQ音乐 正在把歌词显示在歌名一栏（下面一行是“歌名 · 歌手”）
                         boolean lyric = mm != null && mm.containsKey(KEY_SONG_LEN);
@@ -1548,6 +1553,38 @@ final class ControlRuby {
             n++;
         }
         return n;
+    }
+
+    /** 控件 → 系统原本的最大高度 */
+    private static final Map<TextView, Integer> origMaxH = new java.util.WeakHashMap<>();
+
+    /**
+     * 换了字体的控件不比原字体时高：自定义字体的行高常比系统字体大，控件被撑高后，
+     * 下面的歌手、专辑一行就挤进了播放按钮。按原字体算出原本的高度封顶，文字竖直居中。
+     */
+    private static void capHeight(TextView tv) {
+        if (tv == null) return;
+        android.graphics.Typeface orig = Fonts.ctrlOrig(tv);
+        if (!origMaxH.containsKey(tv)) origMaxH.put(tv, tv.getMaxHeight());
+        if (orig == tv.getTypeface()) { // 没换字体：恢复原样
+            Integer m = origMaxH.get(tv);
+            if (m != null && tv.getMaxHeight() != m) tv.setMaxHeight(m);
+            return;
+        }
+        Float b = baseSize.get(tv);
+        android.text.TextPaint p = new android.text.TextPaint(tv.getPaint());
+        p.setTextSize(b != null ? b : tv.getTextSize());
+        p.setTypeface(orig);
+        android.graphics.Paint.FontMetricsInt fm = p.getFontMetricsInt();
+        int line = tv.getIncludeFontPadding() ? fm.bottom - fm.top : fm.descent - fm.ascent;
+        int lines = Math.max(1, Math.min(tv.getMaxLines(), 2));
+        int h = line * lines + tv.getCompoundPaddingTop() + tv.getCompoundPaddingBottom();
+        Integer m = origMaxH.get(tv);
+        if (m != null && m < h) h = m;
+        if (tv.getMaxHeight() != h) {
+            tv.setMaxHeight(h);
+            tv.setGravity((tv.getGravity() & ~android.view.Gravity.VERTICAL_GRAVITY_MASK) | android.view.Gravity.CENTER_VERTICAL);
+        }
     }
 
     /** 这张播放卡片是不是 QQ音乐 的；看不出来时按是处理（保持原来的行为） */

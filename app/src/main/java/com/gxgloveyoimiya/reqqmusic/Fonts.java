@@ -668,6 +668,11 @@ final class Fonts {
         if (cur != want) tv.setTypeface(want);
     }
 
+    /** 控件换字体前的原字体（没换过就是现在的字体） */
+    static Typeface ctrlOrig(TextView tv) {
+        return viewOrig.containsKey(tv) ? viewOrig.get(tv) : tv.getTypeface();
+    }
+
     /** 播放控件字体有没有可用的设置 */
     static boolean ctrlUsable() {
         if (!ctrlOn) return false;

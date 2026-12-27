@@ -61,7 +61,7 @@
     <string name="match_done">Matched to %1$s</string>
     <string name="match_failed">Match failed: %1$s</string>
     <string name="settings_section_general">General</string>
-    <string name="settings_restart_confirm">QQ Music will be force-stopped and restarted. Playback will be interrupted.</string>
+    <string name="settings_restart_confirm">Changed settings take effect after the related app restarts. Restarting QQ Music interrupts playback. While System UI restarts, the status bar and notification shade briefly disappear</string>
     <string name="nav_home">Home</string>
     <string name="nav_features">Features</string>
     <string name="info_module">Module version</string>
@@ -221,4 +221,8 @@
     <string name="title_notes_show">Show</string>
     <string name="title_notes_small">Show smaller</string>
     <string name="title_notes_hide">Hide</string>
+    <string name="settings_restart_title">Restart</string>
+    <string name="settings_restart_systemui">Restart System UI</string>
+    <string name="settings_restart_systemui_done">System UI restarted</string>
+    <string name="settings_restart_systemui_failed">Couldn’t restart System UI (root access is required)</string>
 </resources>

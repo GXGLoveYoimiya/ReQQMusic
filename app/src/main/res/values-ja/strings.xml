@@ -61,7 +61,7 @@
     <string name="match_done">%1$s にマッチしました</string>
     <string name="match_failed">マッチに失敗しました：%1$s</string>
     <string name="settings_section_general">一般</string>
-    <string name="settings_restart_confirm">QQ音楽を強制停止して再起動します。再生中の曲は停止します。</string>
+    <string name="settings_restart_confirm">変更した設定は、対象のアプリを再起動すると反映されます。QQ音楽を再起動すると再生中の曲は停止します。システム UI の再起動中は、ステータスバーと通知シェードが一時的に消えます</string>
     <string name="nav_home">ホーム</string>
     <string name="nav_features">機能</string>
     <string name="info_module">モジュールのバージョン</string>
@@ -221,4 +221,8 @@
     <string name="title_notes_show">そのまま表示</string>
     <string name="title_notes_small">小さく表示</string>
     <string name="title_notes_hide">非表示</string>
+    <string name="settings_restart_title">再起動</string>
+    <string name="settings_restart_systemui">システム UI を再起動</string>
+    <string name="settings_restart_systemui_done">システム UI を再起動しました</string>
+    <string name="settings_restart_systemui_failed">システム UI を再起動できませんでした（root 権限が必要です）</string>
 </resources>

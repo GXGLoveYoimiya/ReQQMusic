@@ -435,34 +435,37 @@ private fun HomePage(active: Boolean, enabled: Int, go: (Int) -> Unit, bottom: D
 
     val restartedMsg = stringResource(R.string.settings_restart_done)
     val restartFailedMsg = stringResource(R.string.settings_restart_failed)
-    fun restart() {
+    val restartedUiMsg = stringResource(R.string.settings_restart_systemui_done)
+    val restartFailedUiMsg = stringResource(R.string.settings_restart_systemui_failed)
+    fun restart(systemUi: Boolean) {
         if (restarting) return
         restarting = true
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
-                    // 用 am start 直接打开启动页。不能用 monkey：它会顺带改掉系统的“方向锁定”
-                    val launcher = context.packageManager.getLaunchIntentForPackage(SettingsActivity.QQMUSIC)
-                        ?.component?.flattenToShortString() ?: "${SettingsActivity.QQMUSIC}/.activity.AppStarterActivity"
-                    Runtime.getRuntime().exec(arrayOf("su", "-c",
-                        "am force-stop ${SettingsActivity.QQMUSIC} && am start -n $launcher"))
-                        .waitFor() == 0
+                    val cmd = if (systemUi) "killall com.android.systemui" else {
+                        // 用 am start 直接打开启动页。不能用 monkey：它会顺带改掉系统的“方向锁定”
+                        val launcher = context.packageManager.getLaunchIntentForPackage(SettingsActivity.QQMUSIC)
+                            ?.component?.flattenToShortString() ?: "${SettingsActivity.QQMUSIC}/.activity.AppStarterActivity"
+                        "am force-stop ${SettingsActivity.QQMUSIC} && am start -n $launcher"
+                    }
+                    Runtime.getRuntime().exec(arrayOf("su", "-c", cmd)).waitFor() == 0
                 }.getOrDefault(false)
             }
             restarting = false
-            Toast.makeText(context, if (ok) restartedMsg else restartFailedMsg, Toast.LENGTH_SHORT).show()
+            val msg = if (systemUi) { if (ok) restartedUiMsg else restartFailedUiMsg } else { if (ok) restartedMsg else restartFailedMsg }
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
-    // 右上角：重新启动 QQ音乐（改完开关后用），重启中显示转圈
+    // 右上角：重新启动 QQ音乐或系统界面（改完开关后用），重启中显示转圈
     Page("Re:QQ Music", bottom, actions = {
         if (restarting) Spinner()
         else IconButton(
             onClick = { showRestart = true },
-            enabled = qqVersion != null,
             modifier = Modifier.padding(end = 4.dp),
         ) {
-            Icon(MiuixIcons.Regular.Refresh, contentDescription = stringResource(R.string.settings_restart),
+            Icon(MiuixIcons.Regular.Refresh, contentDescription = stringResource(R.string.settings_restart_title),
                 tint = MiuixTheme.colorScheme.onBackground)
         }
     }) {
@@ -508,19 +511,32 @@ private fun HomePage(active: Boolean, enabled: Int, go: (Int) -> Unit, bottom: D
         }
     }
 
-    // 重启 QQ音乐会打断正在播放的歌，先确认
+    // 重启会打断正在播放的歌、让状态栏短暂消失，先确认，再选重启哪个
     OverlayDialog(
         show = showRestart,
-        title = stringResource(R.string.settings_restart),
+        title = stringResource(R.string.settings_restart_title),
         summary = stringResource(R.string.settings_restart_confirm),
         onDismissRequest = { showRestart = false },
     ) {
-        DialogButtons(
-            cancel = stringResource(R.string.common_cancel),
-            confirm = stringResource(R.string.common_ok),
-            onCancel = { showRestart = false },
-            onConfirm = { showRestart = false; restart() },
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(
+                text = stringResource(R.string.settings_restart),
+                onClick = { showRestart = false; restart(false) },
+                enabled = qqVersion != null,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+            TextButton(
+                text = stringResource(R.string.settings_restart_systemui),
+                onClick = { showRestart = false; restart(true) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TextButton(
+                text = stringResource(R.string.common_cancel),
+                onClick = { showRestart = false },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
