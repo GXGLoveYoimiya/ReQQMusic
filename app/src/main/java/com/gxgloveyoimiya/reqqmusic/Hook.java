@@ -252,7 +252,11 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     float lim = feedLimit(v);
                     if (!Float.isNaN(lim)) top = Math.max(top, (int) Math.ceil(sy + lim));
                     if (top >= bottom) return;
-                    clipSave.set(c.saveLayer(sx, top, sx + v.getWidth(), bottom, null));
+                    // 图层左右比控件宽一点：行首、行尾的注音比汉字宽时会伸出去；歌词文字仍只露出控件那么宽
+                    int side = feedSide(v);
+                    clipSave.set(c.saveLayer(sx - side, top, sx + v.getWidth() + side, bottom, null));
+                    c.clipRect(sx - side, top, sx + v.getWidth() + side, bottom);
+                    c.save();
                     c.clipRect(sx, top, sx + v.getWidth(), bottom);
                     android.graphics.Matrix entry = c.getMatrix();
                     android.graphics.Matrix inv = new android.graphics.Matrix();
@@ -276,6 +280,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     Canvas c = (Canvas) p.args[0];
                     android.view.View v = (android.view.View) p.thisObject;
                     try {
+                        c.restoreToCount(sc + 1); // 只留图层，去掉歌词文字的左右裁剪
                         drawFeedRuby(c, v, list);
                         feedMask(c, v);
                     } catch (Throwable e) {
@@ -1076,6 +1081,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
      * 旧句从头顶开始慢慢淡出，新句从下面慢慢淡入。
      */
     private static void feedMask(Canvas c, android.view.View v) {
+        int side = feedSide(v);
         int sx = v.getScrollX(), sy = v.getScrollY(), h = v.getHeight();
         float room = feedRoom.containsKey(v) ? feedRoom.get(v) : 0f;
         float base = feedBand.containsKey(v) ? feedBand.get(v) : h * 0.2f;
@@ -1104,7 +1110,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         mk.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN));
         mk.setShader(new android.graphics.LinearGradient(0, y0, 0, y3, col, pos, android.graphics.Shader.TileMode.CLAMP));
         // 遮罩画得比图层大一圈：图层边界会取整，边上残留的一条也要被擦掉
-        c.drawRect(sx - 4, y0 - 4, sx + v.getWidth() + 4, y3 + 4, mk);
+        c.drawRect(sx - side - 4, y0 - 4, sx + v.getWidth() + side + 4, y3 + 4, mk);
         // 上面那个控件（歌手名）的下沿以上全透明，往下在它和注音顶端之间渐显
         float lim = feedLimit(v);
         if (!Float.isNaN(lim) && sy + lim > y0) {
@@ -1112,9 +1118,12 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             Paint m2 = new Paint();
             m2.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN));
             m2.setShader(new android.graphics.LinearGradient(0, l0, 0, l0 + ramp, 0x00FFFFFF, 0xFFFFFFFF, android.graphics.Shader.TileMode.CLAMP));
-            c.drawRect(sx - 4, y0 - 4, sx + v.getWidth() + 4, l0 + ramp, m2);
+            c.drawRect(sx - side - 4, y0 - 4, sx + v.getWidth() + side + 4, l0 + ramp, m2);
         }
     }
+
+    /** 封面歌词的注音左右可以伸出控件多少（像素） */
+    private static int feedSide(android.view.View v) { return Math.round(v.getHeight() * 0.4f); }
 
     /** 每个封面歌词控件上方紧挨着的控件（歌手名那一行），第一次用时找 */
     private static final Map<Object, java.lang.ref.WeakReference<android.view.View>> feedAbove =
