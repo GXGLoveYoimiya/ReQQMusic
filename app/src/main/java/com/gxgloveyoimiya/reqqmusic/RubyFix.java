@@ -288,7 +288,7 @@ final class RubyFix {
 
     /** 当前在前台的 Activity（控件的 Context 不是 Activity 时用） */
     @SuppressWarnings("unchecked")
-    private static Activity topActivity() {
+    static Activity topActivity() {
         try {
             Class<?> at = Class.forName("android.app.ActivityThread");
             Object t = at.getMethod("currentActivityThread").invoke(null);
@@ -322,6 +322,19 @@ final class RubyFix {
      * 下面放得下就放在手指下方，放不下才放到上方；左右靠近屏幕边缘时往里收。
      */
     private static void showMenu(Activity a, int x, int y, Runnable fix, Runnable font, Runnable poster, Runnable settings) {
+        List<String> labels = new ArrayList<>();
+        List<Integer> icons = new ArrayList<>();
+        List<Runnable> acts = new ArrayList<>();
+        if (fix != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_fix)); icons.add(Icon.RUBY); acts.add(fix); }
+        if (font != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_font)); icons.add(Icon.FONT); acts.add(font); }
+        labels.add(MatchUi.t(R.string.rubyfix_menu_poster)); icons.add(Icon.POSTER); acts.add(poster);
+        if (settings != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_more)); icons.add(Icon.MORE); acts.add(settings); }
+
+        showItems(a, x, y, labels, icons, acts);
+    }
+
+    /** 长按菜单：一列带图标的项，放在手指下方（放不下时放上方） */
+    static void showItems(Activity a, int x, int y, List<String> labels, List<Integer> icons, List<Runnable> acts) {
         boolean night = MatchUi.night(a);
         int cardColor = night ? 0xFF2A2A2D : 0xFFFFFFFF;
         int textColor = night ? 0xFFEDEDED : 0xFF1A1A1A;
@@ -347,14 +360,6 @@ final class RubyFix {
         w.setOutsideTouchable(true);
         w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         w.setAnimationStyle(0);
-
-        List<String> labels = new ArrayList<>();
-        List<Integer> icons = new ArrayList<>();
-        List<Runnable> acts = new ArrayList<>();
-        if (fix != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_fix)); icons.add(Icon.RUBY); acts.add(fix); }
-        if (font != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_font)); icons.add(Icon.FONT); acts.add(font); }
-        labels.add(MatchUi.t(R.string.rubyfix_menu_poster)); icons.add(Icon.POSTER); acts.add(poster);
-        if (settings != null) { labels.add(MatchUi.t(R.string.rubyfix_menu_more)); icons.add(Icon.MORE); acts.add(settings); }
 
         float density = a.getResources().getDisplayMetrics().density;
         for (int i = 0; i < labels.size(); i++) {
@@ -405,7 +410,7 @@ final class RubyFix {
 
     /** 菜单里的线条图标，画在给定区域正中（和 QQ 面板里的图标同一路） */
     private static final class Icon extends android.graphics.drawable.Drawable {
-        static final int RUBY = 0, POSTER = 1, MORE = 2, FONT = 3;
+        static final int RUBY = 0, POSTER = 1, MORE = 2, FONT = 3, COPY = 4, SEARCH = 5;
         private final int type;
         private final float d;
         private final android.graphics.Paint stroke = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
@@ -455,6 +460,21 @@ final class RubyFix {
                     c.drawText("a", cx + 6 * u, cy + 6 * u, fill);
                     break;
                 }
+                case COPY: { // 两张叠着的纸
+                    c.drawRoundRect(new android.graphics.RectF(cx - 6 * u, cy - 6 * u, cx + 10 * u, cy + 10 * u), 3 * u, 3 * u, stroke);
+                    android.graphics.Path p = new android.graphics.Path();
+                    p.moveTo(cx - 10 * u, cy + 5 * u);
+                    p.lineTo(cx - 10 * u, cy - 8 * u);
+                    p.quadTo(cx - 10 * u, cy - 10 * u, cx - 8 * u, cy - 10 * u);
+                    p.lineTo(cx + 5 * u, cy - 10 * u);
+                    c.drawPath(p, stroke);
+                    break;
+                }
+                case SEARCH: { // 放大镜
+                    c.drawCircle(cx - 2 * u, cy - 2 * u, 7.5f * u, stroke);
+                    c.drawLine(cx + 3.5f * u, cy + 3.5f * u, cx + 9.5f * u, cy + 9.5f * u, stroke);
+                    break;
+                }
                 default: { // 和歌词页底部“词”按钮一样：圆角框里一个“词”
                     android.graphics.RectF r = new android.graphics.RectF(cx - 11 * u, cy - 11 * u, cx + 11 * u, cy + 11 * u);
                     c.drawRoundRect(r, 6 * u, 6 * u, stroke);
@@ -478,6 +498,7 @@ final class RubyFix {
     /** 当前这一句显示出来的注音（已含用户的修改） */
     private static List<Furigana.Ruby> currentRubies(String line) {
         List<Furigana.Ruby> r = Hook.wholeRubies(line);
+        if (r == null) r = PlayerTitle.rubiesOf(line); // 播放页的歌名、歌手
         return r == null ? Collections.emptyList() : r;
     }
 
@@ -485,6 +506,7 @@ final class RubyFix {
 
     private static final class Panel {
         Activity a; String line, song; MatchUi.Pal p; Dialog dlg;
+        boolean title; // 改的是播放页的歌名、歌手
         LinearLayout chars, choices; FrameLayout rubyLayer; EditText field; TextView hint, reset;
         int cellW, gap;
         int lookupSeq;
@@ -493,9 +515,23 @@ final class RubyFix {
         List<TextView> cells = new ArrayList<>();
     }
 
+    /** 播放页长按歌名、歌手 →“修改注音” */
+    static void showTitle(Activity a, String text) {
+        try {
+            MatchUi.ensureRes(a);
+            show(a, text, "", true);
+        } catch (Throwable t) {
+            Log.w(Hook.TAG, "注音纠错：歌名 " + t);
+        }
+    }
+
     private static void show(Activity a, String line, String song) {
+        show(a, line, song, false);
+    }
+
+    private static void show(Activity a, String line, String song, boolean isTitle) {
         Panel s = new Panel();
-        s.a = a; s.line = line; s.song = song;
+        s.a = a; s.line = line; s.song = song; s.title = isTitle;
         s.p = new MatchUi.Pal(MatchUi.night(a));
         LinearLayout root = MatchUi.sheetRoot(a, s.p);
 
@@ -781,7 +817,8 @@ final class RubyFix {
             // 重算这一句（可能要加载词典）放在关闭面板之后，界面不用等
             if (saved) {
                 try {
-                    Hook.fixChanged(s.line);
+                    if (s.title) PlayerTitle.fixChanged(s.line);
+                    else Hook.fixChanged(s.line);
                 } catch (Throwable t) {
                     Log.w(Hook.TAG, "注音纠错：刷新失败 " + t);
                 }

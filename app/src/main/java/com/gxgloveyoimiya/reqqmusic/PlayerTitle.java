@@ -55,6 +55,7 @@ final class PlayerTitle {
 
     static void init() {
         if (!font && !ruby && notes == 0) return;
+        if (ruby) hookLongPress();
         XposedHelpers.findAndHookMethod(TextView.class, "setTypeface", Typeface.class, new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam p) {
@@ -223,6 +224,7 @@ final class PlayerTitle {
                 r = title ? Hook.titleLine(text, text.length()) : Furigana.nameRubies(text, 0, text.length(), null);
                 r = withoutNotes(text, r);
                 if (hint != null) r = merge(r, hint);
+                r = RubyFix.apply(text, r);
             }
             catch (Throwable e) { Log.w(Hook.TAG, "播放页歌名注音: " + e); r = Collections.emptyList(); }
             finally { pending.remove(key); }
@@ -268,6 +270,150 @@ final class PlayerTitle {
         SpannableString ss = new SpannableString(cs);
         for (Ruby r : ss.getSpans(0, ss.length(), Ruby.class)) ss.removeSpan(r);
         return ss;
+    }
+
+    // ---------------------------------------------------------------- 长按修改注音
+
+    /** 播放页显示的这段歌名、歌手的注音（“修改注音”面板用）；没算过返回 null */
+    static List<Furigana.Ruby> rubiesOf(String text) {
+        List<Furigana.Ruby> r = cache.get("T:" + text);
+        return r != null ? r : cache.get("S:" + text);
+    }
+
+    /** 用户改了这段的读音：重新注音 */
+    static void fixChanged(String text) {
+        cache.remove("T:" + text);
+        cache.remove("S:" + text);
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            List<TextView> vs;
+            synchronized (titles) { vs = new java.util.ArrayList<>(titles.keySet()); }
+            for (TextView tv : vs) {
+                try {
+                    CharSequence cs = tv.getText();
+                    if (cs == null || !cs.toString().equals(text)) continue;
+                    own.set(Boolean.TRUE);
+                    try { tv.setText(strip(cs)); } finally { own.remove(); }
+                    annotate(tv, Boolean.TRUE.equals(titles.get(tv)));
+                } catch (Throwable e) {
+                    Log.w(Hook.TAG, "播放页歌名: " + e);
+                }
+            }
+        });
+    }
+
+    private static volatile java.lang.ref.WeakReference<TextView> pressed;
+    private static volatile long pressedAt;
+    private static boolean loggedPopup;
+
+    /**
+     * 长按歌名、歌手时 QQ音乐 弹出“复制歌名 / 相似歌曲”小菜单：在里面加一项“修改注音”。
+     * 先记下长按的是哪个控件，紧接着弹出的菜单就是它的。
+     */
+    private static void hookLongPress() {
+        XC_MethodHook mark = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam p) {
+                try {
+                    if (!(p.thisObject instanceof TextView)) return;
+                    TextView tv = (TextView) p.thisObject;
+                    int k = kind(tv);
+                    if (k != 1 && k != 2) return;
+                    pressed = new java.lang.ref.WeakReference<>(tv);
+                    pressedAt = android.os.SystemClock.uptimeMillis();
+                } catch (Throwable ignored) {
+                }
+            }
+        };
+        XposedHelpers.findAndHookMethod(android.view.View.class, "performLongClick", mark);
+        XposedHelpers.findAndHookMethod(android.view.View.class, "performLongClick", float.class, float.class, mark);
+        XC_MethodHook shown = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam p) {
+                try {
+                    java.lang.ref.WeakReference<TextView> w = pressed;
+                    TextView tv = w == null ? null : w.get();
+                    if (tv == null || android.os.SystemClock.uptimeMillis() - pressedAt > 1500) return;
+                    pressed = null;
+                    if (showMenu((android.widget.PopupWindow) p.thisObject, tv)) p.setResult(null);
+                } catch (Throwable e) {
+                    Log.w(Hook.TAG, "播放页歌名：长按菜单 " + e);
+                }
+            }
+        };
+        XposedHelpers.findAndHookMethod(android.widget.PopupWindow.class, "showAsDropDown", android.view.View.class, int.class, int.class, int.class, shown);
+        XposedHelpers.findAndHookMethod(android.widget.PopupWindow.class, "showAtLocation", android.view.View.class, int.class, int.class, int.class, shown);
+    }
+
+    /**
+     * 能改注音时，不弹 QQ音乐 的“复制歌名 / 相似歌曲”小菜单，改弹和长按歌词同样的菜单：
+     * 修改注音、复制歌名、相似歌曲（后两项点的是 QQ音乐 原来那两个按钮）。弹了返回 true。
+     */
+    private static boolean showMenu(android.widget.PopupWindow pw, TextView src) {
+        String text = String.valueOf(src.getText());
+        if (!RubyFix.on || !Kana.hasKanji(text) || rubiesOf(text) == null) return false;
+        android.view.View content = pw.getContentView();
+        if (content == null) return false;
+        android.app.Activity a = activityOf(src); // 播放页是提前建好的，上下文常常不是 Activity
+        if (a == null) a = activityOf(content);
+        if (a == null) a = RubyFix.topActivity();
+        if (a == null || a.isFinishing()) return false;
+        try { MatchUi.ensureRes(a); } catch (Throwable e) { Log.w(Hook.TAG, "播放页歌名：长按菜单词条 " + e); return false; }
+        final android.app.Activity fa = a;
+        List<String> labels = new java.util.ArrayList<>();
+        List<Integer> icons = new java.util.ArrayList<>();
+        List<Runnable> acts = new java.util.ArrayList<>();
+        labels.add(MatchUi.t(R.string.rubyfix_menu_fix)); icons.add(0); acts.add(() -> RubyFix.showTitle(fa, text));
+        TextView copy = findText(content, "复制"), similar = findText(content, "相似");
+        if (copy != null) { labels.add(copy.getText().toString()); icons.add(4); acts.add(clickOf(copy)); }
+        if (similar != null) { labels.add(similar.getText().toString()); icons.add(5); acts.add(clickOf(similar)); }
+        int[] loc = new int[2];
+        src.getLocationOnScreen(loc);
+        RubyFix.showItems(a, loc[0] + Math.min(src.getWidth() / 3, dpOf(a, 96)), loc[1] + src.getHeight(), labels, icons, acts);
+        return true;
+    }
+
+    /** 点 QQ音乐 菜单里的这一项（它本身不能点时点能点的外层） */
+    private static Runnable clickOf(android.view.View v) {
+        return () -> {
+            android.view.View t = v;
+            while (t != null && !t.isClickable() && t.getParent() instanceof android.view.View) t = (android.view.View) t.getParent();
+            boolean ok = t != null && t.performClick();
+            Log.i(Hook.TAG, "播放页歌名：长按菜单点了“" + (v instanceof TextView ? ((TextView) v).getText() : "?") + "”（" + (ok ? "已处理" : "没有处理") + "）");
+        };
+    }
+
+    private static int dpOf(android.content.Context c, float v) {
+        return Math.round(v * c.getResources().getDisplayMetrics().density);
+    }
+
+    private static TextView findText(android.view.View v, String part) {
+        if (v instanceof TextView && v.getVisibility() == android.view.View.VISIBLE) {
+            CharSequence t = ((TextView) v).getText();
+            if (t != null && t.toString().contains(part)) return (TextView) v;
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                TextView r = findText(g.getChildAt(i), part);
+                if (r != null) return r;
+            }
+        }
+        return null;
+    }
+
+    private static android.app.Activity activityOf(android.view.View v) {
+        android.content.Context c = v.getContext();
+        while (c instanceof android.content.ContextWrapper) {
+            if (c instanceof android.app.Activity) return (android.app.Activity) c;
+            c = ((android.content.ContextWrapper) c).getBaseContext();
+        }
+        android.view.View root = v.getRootView();
+        c = root == null ? null : root.getContext();
+        while (c instanceof android.content.ContextWrapper) {
+            if (c instanceof android.app.Activity) return (android.app.Activity) c;
+            c = ((android.content.ContextWrapper) c).getBaseContext();
+        }
+        return null;
     }
 
     // ---------------------------------------------------------------- 括号整理
