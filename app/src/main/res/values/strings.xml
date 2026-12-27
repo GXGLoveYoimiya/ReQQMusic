@@ -178,6 +178,9 @@
     <string name="pref_font_ui_pick">Interface font</string>
     <string name="pref_font_lyric">Change the lyrics font</string>
     <string name="pref_font_lyric_summary">Shows lyrics, and the song title, artist and \"制作团队\" button on the playback page, in the chosen font. You can set a font for each language; other languages use the default font. You can also long-press a line on the playback page and choose \"Lyrics font\". Takes effect after restarting QQ Music</string>
+    <string name="font_group_spacing">Spacing</string>
+    <string name="pref_font_kana">Tighten kana spacing</string>
+    <string name="pref_font_kana_summary">Spaces kana by the actual width of each character instead of giving each one a full-width cell. Applies to the fonts changed on this page. Some fonts are not supported.</string>
     <string name="pref_font_ctrl">Change the playback control font</string>
     <string name="pref_font_ctrl_summary">Shows lyrics, title and artist in QQ Music\'s media controls in the chosen font; other apps are not affected. HyperOS only. Requires System UI in the module\'s LSPosed scope; takes effect after restarting the phone</string>
     <string name="pref_font_ctrl_pick">Control font</string>

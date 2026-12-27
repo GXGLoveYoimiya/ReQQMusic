@@ -35,6 +35,8 @@ final class Fonts {
     /** 歌词各语言的字体（下标见上面的常量）；全空表示不换 */
     static final String[] lyric = new String[LANGS];
     static boolean lyricOn;
+    /** 假名按实际宽窄排（不再每个字占一整格） */
+    static boolean kanaOn;
     /** 播放控件字体：ctrlSpec 为空时跟随歌词字体 */
     static boolean ctrlOn;
     static String ctrlSpec = "";
@@ -52,6 +54,7 @@ final class Fonts {
         }
         lyricOn = sp.getBoolean(SettingsActivity.KEY_FONT_LYRIC, false);
         for (int i = 0; i < LANGS; i++) lyric[i] = sp.getString(SettingsActivity.KEY_FONT_LYRIC_LANG[i], "");
+        kanaOn = sp.getBoolean(SettingsActivity.KEY_FONT_KANA, false);
         ctrlOn = sp.getBoolean(SettingsActivity.KEY_FONT_CTRL, false);
         ctrlSpec = sp.getString(SettingsActivity.KEY_FONT_CTRL_SPEC, "");
     }
@@ -68,6 +71,49 @@ final class Fonts {
         }
         if (spec.startsWith(IMP) && dir != null) return new File(dir, spec.substring(IMP.length()));
         return null;
+    }
+
+    private static final Map<String, File> kanaFiles = new HashMap<>();
+
+    /** 实际读的字体文件：开了“假名按实际宽窄排”时是改过宽度表的副本，做不出来就是原文件 */
+    private static File kana(String spec) {
+        File src = file(spec);
+        if (!kanaOn || src == null || !src.canRead()) return src;
+        synchronized (kanaFiles) {
+            File have = kanaFiles.get(spec);
+            if (have != null) return have;
+            File use = src;
+            try {
+                File d = cacheDir();
+                String id = "kana1|" + src.getPath() + "|" + src.length() + "|" + src.lastModified() + "|" + ttcIndex(spec);
+                String name = java.util.UUID.nameUUIDFromBytes(id.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+                File f = new File(d, name + ".font"), no = new File(d, name + ".none"); // .none：这个字体不用改或改不了
+                ctrlFiles.add(f.getName());
+                ctrlFiles.add(no.getName());
+                if (f.length() > src.length()) use = f;
+                else if (!no.exists()) {
+                    long t = android.os.SystemClock.uptimeMillis();
+                    if (FontFile.copyWithKana(src, ttcIndex(spec), f)) use = f;
+                    else no.createNewFile();
+                    Log.i(Hook.TAG, "假名宽度：" + src.getName() + (use == f ? " 已改" : " 不用改") + "，" + (android.os.SystemClock.uptimeMillis() - t) + "ms");
+                }
+            } catch (Throwable e) {
+                Log.w(Hook.TAG, "假名宽度: " + e);
+            }
+            kanaFiles.put(spec, use);
+            return use;
+        }
+    }
+
+    /** 放字体副本的目录（当前应用的缓存目录）；应用还没启动好时按包名拼出来 */
+    private static File cacheDir() {
+        android.app.Application app = (android.app.Application) XposedHelpers.callStaticMethod(
+                XposedHelpers.findClass("android.app.ActivityThread", null), "currentApplication");
+        File c = app != null ? app.getCacheDir() : new File("/data/user/" + android.os.Process.myUid() / 100000 + "/"
+                + android.app.Application.getProcessName().split(":")[0] + "/cache");
+        File d = new File(c, "reqqmusic_fonts");
+        d.mkdirs();
+        return d;
     }
 
     static int ttcIndex(String spec) {
@@ -92,7 +138,7 @@ final class Fonts {
             if (cache.containsKey(key)) return cache.get(key);
             Typeface t = null;
             try {
-                File f = file(spec);
+                File f = kana(spec);
                 if (f != null && f.canRead()) {
                     int idx = ttcIndex(spec);
                     Boolean axis = axisCache.get(spec);
@@ -154,7 +200,7 @@ final class Fonts {
     }
 
     /** 单个字体文件（可变字体设好字重轴）；调用方已持有 cache 锁 */
-    private static android.graphics.fonts.Font font(String spec, int weight) { return font(spec, weight, file(spec)); }
+    private static android.graphics.fonts.Font font(String spec, int weight) { return font(spec, weight, kana(spec)); }
 
     /** f：实际读的文件（可以是改过行高的副本） */
     private static android.graphics.fonts.Font font(String spec, int weight, File f) {
@@ -828,7 +874,7 @@ final class Fonts {
                 d.mkdirs();
                 Typeface.CustomFallbackBuilder b = null;
                 for (String sp : list) {
-                    File src = file(sp);
+                    File src = kana(sp);
                     if (src == null || !src.canRead()) continue;
                     int idx = ttcIndex(sp);
                     String id = src.getPath() + "|" + src.length() + "|" + src.lastModified() + "|" + idx + "|" + metrics;

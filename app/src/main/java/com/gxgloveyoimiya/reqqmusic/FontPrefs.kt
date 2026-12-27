@@ -50,6 +50,7 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Create
 import top.yukonga.miuix.kmp.icon.extended.Album
 import top.yukonga.miuix.kmp.icon.extended.Image
 import top.yukonga.miuix.kmp.icon.extended.Music
@@ -240,6 +241,7 @@ internal fun FontPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
     var uiOn by remember { mutableStateOf(prefs.getBoolean(SettingsActivity.KEY_FONT_UI, false)) }
     var lyricOn by remember { mutableStateOf(prefs.getBoolean(SettingsActivity.KEY_FONT_LYRIC, false)) }
     var ctrlOn by remember { mutableStateOf(prefs.getBoolean(SettingsActivity.KEY_FONT_CTRL, false)) }
+    var kanaOn by remember { mutableStateOf(prefs.getBoolean(SettingsActivity.KEY_FONT_KANA, false)) }
     // 各项当前选的字体写法，按键存
     val specs = remember {
         val keys = listOf(SettingsActivity.KEY_FONT_UI_SPEC, SettingsActivity.KEY_FONT_CTRL_SPEC) + SettingsActivity.KEY_FONT_LYRIC_LANG
@@ -388,6 +390,18 @@ internal fun FontPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
             )
         }
     }
+    }
+
+    // ---- 排版
+    SmallTitle(stringResource(R.string.font_group_spacing))
+    FontCard {
+        SwitchPreference(
+            title = stringResource(R.string.pref_font_kana),
+            summary = stringResource(R.string.pref_font_kana_summary),
+            startAction = { RowIcon(MiuixIcons.Regular.Create) },
+            checked = kanaOn,
+            onCheckedChange = { v -> kanaOn = v; prefs.edit().putBoolean(SettingsActivity.KEY_FONT_KANA, v).commit(); onChange() },
+        )
     }
 
     // ---- 播放控件

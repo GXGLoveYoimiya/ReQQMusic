@@ -202,6 +202,8 @@ class SettingsActivity : LocalizedActivity() {
         @JvmField
         val KEY_FONT_LYRIC_LANG = arrayOf("font_lyric_default", "font_lyric_ja", "font_lyric_zh_hans", "font_lyric_zh_hant", "font_lyric_latin", "font_lyric_ko")
         const val KEY_FONT_CTRL = "font_ctrl"
+        /** 假名按实际宽窄排（对上面几处换上的字体都有效） */
+        const val KEY_FONT_KANA = "font_kana"
         /** 字体页“我的搭配”：歌词各语言的字体写法，换行分隔 */
         const val KEY_FONT_PRESET_MINE = "font_preset_mine"
         /** 播放控件字体；空 = 跟随歌词字体 */
@@ -270,6 +272,7 @@ private val FEATURES = listOf(
     SettingsActivity.KEY_FONT_UI to false,
     SettingsActivity.KEY_FONT_LYRIC to false,
     SettingsActivity.KEY_FONT_CTRL to false,
+    SettingsActivity.KEY_FONT_KANA to false,
 )
 
 private fun countEnabled(prefs: SharedPreferences): Int {
@@ -624,7 +627,7 @@ private val FEATURE_GROUPS = listOf(
     FeatureGroup(R.string.group_control, R.string.group_control_summary, MiuixIcons.Regular.Play,
         listOf(SettingsActivity.KEY_LYRIC_TITLE, SettingsActivity.KEY_LYRIC_TITLE_RUBY, SettingsActivity.KEY_LYRIC_TITLE_SPLIT, SettingsActivity.KEY_LYRIC_TITLE_ANIM)),
     FeatureGroup(R.string.settings_section_fonts, R.string.group_fonts_summary, MiuixIcons.Regular.Create,
-        listOf(SettingsActivity.KEY_FONT_UI, SettingsActivity.KEY_FONT_LYRIC, SettingsActivity.KEY_FONT_CTRL)),
+        listOf(SettingsActivity.KEY_FONT_UI, SettingsActivity.KEY_FONT_LYRIC, SettingsActivity.KEY_FONT_CTRL, SettingsActivity.KEY_FONT_KANA)),
     FeatureGroup(R.string.group_local, R.string.group_local_summary, MiuixIcons.Regular.Folder,
         listOf(SettingsActivity.KEY_TAG_FIX, SettingsActivity.KEY_IMPORT_FIX, SettingsActivity.KEY_MATCH_MODULE,
             SettingsActivity.KEY_MATCH_GUARD, SettingsActivity.KEY_AI_MATCH, SettingsActivity.KEY_MATCH_ALL, SettingsActivity.KEY_MATCH_MANUAL)),
