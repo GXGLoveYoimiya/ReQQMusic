@@ -90,6 +90,10 @@ final class PlayerTitle {
                         if (k == 0) return;
                         tv.setTag(TAG_RAW, in == null ? "" : in);
                     } else tv.setTag(TAG_RAW, null); // 放进容器后 QQ 又设了文字：之前记下的作废
+                    if (k == 1 && in != null) { // 歌名变了＝切歌：记下时间（之前判断的歌词语言属于上一首）
+                        String m = main(in.toString());
+                        if (!m.equals(lastTitle)) { lastTitle = m; titleAt = android.os.SystemClock.uptimeMillis(); }
+                    }
                     if (k <= 2 && in != null && !(in instanceof Spanned && ((Spanned) in).getSpans(0, in.length(), Ruby.class).length > 0)) {
                         CharSequence shaped = shape(in.toString(), k == 1);
                         if (shaped != null) p.args[0] = shaped;
@@ -134,8 +138,10 @@ final class PlayerTitle {
                     if (k <= 2) {
                         showBelow(tv, k == 1);
                         titles.put(tv, k == 1 ? Boolean.TRUE : Boolean.FALSE);
+                        // 新文字还没有注音：先复原上提（上一首歌留下的），免得这一帧文字偏高、注音出来时又跳回去
+                        CharSequence now = tv.getText();
+                        if (!(now instanceof Spanned && ((Spanned) now).getSpans(0, now.length(), Ruby.class).length > 0)) lift(tv, false);
                         if (ruby) annotate(tv, k == 1);
-                        else lift(tv, false);
                     }
                 } catch (Throwable e) {
                     Log.w(Hook.TAG, "播放页歌名: " + e);
@@ -187,7 +193,10 @@ final class PlayerTitle {
     }
 
     private static Typeface want(TextView tv, CharSequence s, Typeface base) {
-        int lang = kind(tv) == 3 ? Fonts.HANS : Fonts.detect(s == null ? "" : main(s.toString()), Fonts.songLang == Fonts.JA);
+        String m = s == null ? "" : main(s.toString());
+        // 歌的语言只在确实是这首歌时参考：切歌后新歌词还没加载，songLang 还是上一首的（中文歌会先套上日文字体再闪回来）
+        boolean jaHint = Fonts.songLang == Fonts.JA && (Fonts.songAt >= titleAt || Fonts.lyricsContain(m));
+        int lang = kind(tv) == 3 ? Fonts.HANS : Fonts.detect(m, jaHint);
         int w = base == null ? 400 : base.getWeight();
         boolean it = base != null && base.isItalic();
         Typeface t = Fonts.lyricTypeface(lang, w, it);
@@ -705,6 +714,9 @@ final class PlayerTitle {
     private static final int TAG_CLIP = 0x7e5a1702;
     /** 还没放进容器时 QQ 设的原文字（放进容器后发现不是播放页时还原用） */
     private static final int TAG_RAW = 0x7e5a1703;
+    /** 最近一次的歌名（括号前）和它变化的时间 */
+    private static volatile String lastTitle;
+    private static volatile long titleAt;
     /** 下方小字（Below）存在控件上的 tag key */
     private static final int TAG_BELOW = 0x7e5a1704;
 

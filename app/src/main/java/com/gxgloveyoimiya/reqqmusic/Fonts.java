@@ -200,6 +200,8 @@ final class Fonts {
 
     /** 当前这首歌的语言和原文各句 */
     static volatile int songLang = DEFAULT;
+    /** 上次按歌词判断语言的时间（uptimeMillis） */
+    static volatile long songAt;
     private static volatile java.util.List<String> songLines;
 
     /**
@@ -239,6 +241,7 @@ final class Fonts {
         if (l != songLang) Log.i(Hook.TAG, "歌词字体：这首歌按语言 " + l + " 选字体");
         songLang = l;
         songLines = lines;
+        songAt = android.os.SystemClock.uptimeMillis();
         PlayerTitle.refresh();
     }
 
