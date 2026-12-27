@@ -298,12 +298,10 @@ final class Fonts {
         return latin;
     }
 
-    /**
-     * 整首歌用的歌词字体组：这首歌语言的字体 → 默认 → 其余各语言的字体（翻译、夹杂的外文缺字时依次补）。
-     * 整首歌量字、画字都用这同一组，QQ音乐 排版时量的和画的完全一致。
-     */
-    static Typeface songTypeface(int weight, boolean italic) {
-        return chainFor(songLang, weight, italic);
+    /** 画这句歌词实际用的字体组（和 apply 里选的一致；算注音位置用） */
+    static Typeface lineTypeface(String s, int weight, boolean italic) {
+        Integer l = langCache.get(s);
+        return chainFor(l != null ? l : langOf(s), weight, italic);
     }
 
     private static Typeface chainFor(int l, int weight, boolean italic) {
@@ -311,31 +309,59 @@ final class Fonts {
                 lyric[HANS], lyric[HANT], lyric[JA], lyric[KO], lyric[LATIN]}, weight, italic);
     }
 
-    /** 当前这首歌的歌词里有没有这段文字（歌词第一行常是“歌名 - 歌手”） */
-    static boolean lyricsContain(String s) {
-        java.util.List<String> lines = songLines;
-        if (lines == null || s == null || s.isEmpty()) return false;
-        for (String x : lines) if (x != null && x.contains(s)) return true;
-        return false;
+    /** 一首歌的歌词和语言 */
+    private static final class Song {
+        final java.util.List<String> lines;
+        final java.util.Set<String> set;
+        final int lang;
+
+        Song(java.util.List<String> lines, int lang) {
+            this.lines = lines;
+            this.set = new java.util.HashSet<>(lines);
+            this.lang = lang;
+        }
+
+        boolean contains(String s) {
+            if (set.contains(s)) return true;
+            for (String x : lines) if (x != null && x.contains(s)) return true;
+            return false;
+        }
     }
 
-    /** 当前这首歌的语言和原文各句 */
+    /** 最近加载过歌词的歌，最新的在最前面（整个换掉，不原地改） */
+    private static volatile Song[] songs = new Song[0];
+    private static final int MAX_SONGS = 60;
+    /** 这个线程上一次认出的整句属于哪首歌：接着画的零碎片段（一个词、一个字）也算这首的 */
+    private static final ThreadLocal<Song> lastHit = new ThreadLocal<>();
+
+    /** 歌词第一行（“歌名 - 歌手”）里有这个歌名的那首歌的语言；没有返回 -1 */
+    static int langOfTitle(String title) {
+        for (Song g : songs) if (!g.lines.isEmpty() && g.lines.get(0) != null && g.lines.get(0).contains(title)) return g.lang;
+        return -1;
+    }
+
+    /** 最近加载的那首歌是日文歌，而且歌词里出现过这段文字 */
+    static boolean inJapaneseSong(String s) {
+        Song[] all = songs;
+        return all.length > 0 && all[0].lang == JA && all[0].contains(s);
+    }
+
+    /** 最近加载的歌词是什么语言（只给新出现、还没归属的文字参考） */
     static volatile int songLang = DEFAULT;
-    /** 上次按歌词判断语言的时间（uptimeMillis） */
-    static volatile long songAt;
-    private static volatile java.util.List<String> songLines;
 
     /**
-     * 这段文字用哪种语言的字体组：原文（整句或其中一段）一律用整首歌的语言，保证量和画一致；
-     * 不在原文里、语言又和歌不同的（翻译）按它自己的语言，例如日文歌的中文翻译用中文字体。
+     * 这段文字用哪种语言的字体组：是某首歌的原文（整句或其中一段）就用那首歌的语言，保证量和画一致；
+     * 不是原文的（翻译）按它自己的语言，例如日文歌的中文翻译用中文字体。
+     * QQ音乐 会提前加载下一首的歌词，所以不能只看“最近加载的那首”，否则正显示着的句子会突然换字体。
      */
     private static int langOf(String s) {
-        int l = songLang;
-        int d = detect(s, false);
-        if (d == DEFAULT || d == l || (d == HANS || d == HANT) && (l == HANS || l == HANT)) return l;
-        java.util.List<String> lines = songLines;
-        if (lines != null) for (String x : lines) if (x != null && x.contains(s)) return l;
-        return d;
+        Song[] all = songs;
+        for (Song g : all) if (g.set.contains(s)) { lastHit.set(g); return g.lang; }
+        Song h = lastHit.get();
+        if (h != null && h.contains(s)) return h.lang;
+        for (int i = 0; i < all.length && i < 3; i++) if (all[i].contains(s)) return all[i].lang;
+        int d = mainLang(s);
+        return d == DEFAULT ? h != null ? h.lang : songLang : d;
     }
 
     /** 换了歌：按整首歌词判断语言（有一成以上的句子带假名＝日文；带韩文＝韩文；只有汉字按简繁；否则拉丁） */
@@ -361,8 +387,15 @@ final class Fonts {
         else l = DEFAULT;
         if (l != songLang) Log.i(Hook.TAG, "歌词字体：这首歌按语言 " + l + " 选字体");
         songLang = l;
-        songLines = lines;
-        songAt = android.os.SystemClock.uptimeMillis();
+        Song now = new Song(new java.util.ArrayList<>(lines), l);
+        synchronized (Fonts.class) {
+            java.util.List<Song> n2 = new java.util.ArrayList<>();
+            n2.add(now);
+            for (Song g : songs) if (n2.size() < MAX_SONGS && !g.set.equals(now.set)) n2.add(g);
+            songs = n2.toArray(new Song[0]);
+            // 之前按“不认识的文字”临时判断的，现在知道是这首歌的了；别的歌的句子保持不变
+            for (String x : now.set) if (x != null) langCache.put(x, l);
+        }
         PlayerTitle.refresh();
     }
 
@@ -491,14 +524,9 @@ final class Fonts {
     private static final Map<String, Integer> langCache = Collections.synchronizedMap(new LinkedHashMap<String, Integer>(256, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Integer> e) {
-            return size() > 1024;
+            return size() > 8192;
         }
     });
-
-    /** 换了歌（歌词重新加载）：语言判断重新来 */
-    static void clearLangCache() {
-        langCache.clear();
-    }
 
     /** 记下参数里的画笔：它们是画歌词用的 */
     static void register(Object[] args) {
@@ -687,7 +715,7 @@ final class Fonts {
                     Boolean wasOwn = own.get();
                     own.set(Boolean.TRUE);
                     try {
-                        me.setTypeface(origOf.get(cur));
+                        me.setTypeface(qqTypeface.containsKey(me) ? qqTypeface.get(me) : origOf.get(cur)); // 同一个字体可能替换了几种原字体：以这支画笔自己的为准
                     } finally {
                         if (wasOwn == null) own.remove();
                     }

@@ -116,16 +116,8 @@ public final class Furigana {
                 k++;
                 addReadings(trie, dict, line.substring(start, k), line.substring(end, k), out);
             }
-            // 3. 几个字查不到整词时，每个字最常用的读音拼起来
-            if (end - start > 1 && out.isEmpty()) {
-                StringBuilder sb = new StringBuilder();
-                for (int i = start; i < end && sb != null; i++) {
-                    java.util.LinkedHashSet<String> one = new java.util.LinkedHashSet<>();
-                    addReadings(trie, dict, line.substring(i, i + 1), "", one);
-                    if (one.isEmpty()) sb = null; else sb.append(one.iterator().next());
-                }
-                if (sb != null) out.add(sb.toString());
-            }
+            // 3. 几个字查不到整词时：拆成词典里有的词，各词的读音互相搭配（花＋泡沫 → はなうたかた、はなほうまつ）
+            if (end - start > 1 && out.isEmpty() && end - start <= 8) out.addAll(combine(trie, dict, surf));
         } catch (Throwable t) {
             android.util.Log.w(Hook.TAG, "注音纠错：查候选读音失败 " + t);
         }
@@ -135,6 +127,115 @@ public final class Furigana {
         if (l.size() > 12) l = new ArrayList<>(l.subList(0, 12));
         if (extra != null) for (String e : extra) { String h = Kana.toHiragana(e); if (!l.contains(h)) l.add(h); }
         return l;
+    }
+
+    /** 一个词面在词典里的读音，常用的在前，最多 max 个（含歌词常见的当て字） */
+    private static List<String> wordReadings(com.atilika.kuromoji.trie.DoubleArrayTrie trie, com.atilika.kuromoji.dict.TokenInfoDictionary dict, String w, int max) {
+        java.util.LinkedHashSet<String> one = new java.util.LinkedHashSet<>();
+        addReadings(trie, dict, w, "", one);
+        List<String> l = new ArrayList<>(one);
+        if (l.size() > max) l = new ArrayList<>(l.subList(0, max));
+        String[] extra = w.length() > 1 && max > 1 ? LYRIC_READINGS.get(w) : null;
+        if (extra != null) for (String e : extra) if (!l.contains(e)) l.add(e);
+        return l;
+    }
+
+    /** 把词典里没有的词拆成词典里有的几段（段数最少的拆法，靠后的一段尽量长），各段读音搭配起来，最多 12 个 */
+    private static List<String> combine(com.atilika.kuromoji.trie.DoubleArrayTrie trie, com.atilika.kuromoji.dict.TokenInfoDictionary dict, String w) {
+        int n = w.length();
+        int[] cnt = new int[n + 1], cut = new int[n + 1]; // cnt[i]：从 i 到结尾最少几段；cut[i]：第一段到哪里
+        java.util.Arrays.fill(cnt, 1000);
+        cnt[n] = 0;
+        for (int i = n - 1; i >= 0; i--)
+            for (int j = i + 1; j <= n; j++)
+                if (cnt[j] + 1 < cnt[i] && !wordReadings(trie, dict, w.substring(i, j), 1).isEmpty()) { cnt[i] = cnt[j] + 1; cut[i] = j; }
+        List<String> out = new ArrayList<>();
+        if (cnt[0] >= 1000) return out;
+        out.add("");
+        for (int i = 0; i < n; i = cut[i]) {
+            List<String> rs = wordReadings(trie, dict, w.substring(i, cut[i]), cut[i] - i > 1 ? 4 : 2), next = new ArrayList<>();
+            for (String a : out) for (String r : rs) next.add(a + r);
+            out = next.size() > 12 ? new ArrayList<>(next.subList(0, 12)) : next;
+        }
+        return out;
+    }
+
+    /**
+     * 从和罗马音对上的歌词里记下每个词唱的读音（泡沫 → うたかた、宇宙 → そら）。同一个词有几种唱法的不要；
+     * 单个汉字读法太活，只收前后都不挨着汉字和送假名的。
+     */
+    static java.util.Map<String, String> sungWords(List<String> lines, java.util.Map<String, List<Ruby>> rubies) {
+        java.util.Map<String, String> m = new java.util.HashMap<>();
+        for (String line : lines) {
+            List<Ruby> rs = rubies.get(line);
+            if (rs == null) continue;
+            for (Ruby r : rs) {
+                learn(line, r, m);
+                if (r.parts != null) for (Ruby p : r.parts) if (p.end - p.start > 1) learn(line, p, m);
+            }
+        }
+        m.values().removeIf(String::isEmpty);
+        return m;
+    }
+
+    private static void learn(String line, Ruby r, java.util.Map<String, String> m) {
+        if (r.start < 0 || r.end > line.length() || r.start >= r.end || r.reading.isEmpty()) return;
+        String w = line.substring(r.start, r.end);
+        if (!allKanji(w) || w.length() == 1 && !alone(line, r.start, r.end)) return;
+        String old = m.get(w);
+        m.put(w, old == null || old.equals(r.reading) ? r.reading : ""); // 空 = 有几种唱法
+    }
+
+    /** 这一段前面不是汉字，后面不是汉字也不是可能的送假名（助词除外） */
+    private static boolean alone(String s, int a, int b) {
+        if (a > 0 && Kana.isKanji(s.charAt(a - 1))) return false;
+        return b >= s.length() || !Kana.isKanji(s.charAt(b)) && (!Kana.isKana(s.charAt(b)) || "のをにはがへとも".indexOf(s.charAt(b)) >= 0);
+    }
+
+    /** 歌名（line 的前 limit 个字）里的词，改用这首歌里唱的读音；拿不准的（只是更长的词的一部分、拆不开）不动 */
+    static List<Ruby> withSung(String line, int limit, List<Ruby> in, java.util.Map<String, String> sung) {
+        if (sung.isEmpty() || in.isEmpty()) return in;
+        List<String> words = new ArrayList<>(sung.keySet());
+        words.sort((x, y) -> y.length() - x.length());
+        List<Ruby> out = new ArrayList<>(in);
+        boolean[] used = new boolean[line.length()];
+        for (String w : words) for (int at = line.indexOf(w); at >= 0 && at + w.length() <= limit; at = line.indexOf(w, at + 1)) {
+            int a = at, b = at + w.length();
+            boolean skip = w.length() == 1 && !alone(line, a, b);
+            for (int i = a; i < b; i++) skip |= used[i];
+            if (skip) continue;
+            String rd = sung.get(w);
+            int first = -1;
+            boolean inside = true;
+            for (int i = 0; i < out.size(); i++) {
+                Ruby r = out.get(i);
+                if (r.end <= a || r.start >= b) continue;
+                if (first < 0) first = i;
+                if (r.start < a || r.end > b) inside = false;
+            }
+            if (first < 0) continue;
+            if (inside) { // 正好是一个或几个词：整个换掉
+                final int fa = a, fb = b;
+                out.removeIf(r -> r.start >= fa && r.end <= fb);
+                out.add(first, new Ruby(a, b, rd));
+            } else { // 在一个更长的词里：这个词是由几段拼起来的，才换其中这一段
+                Ruby r = out.get(first);
+                if (r.start > a || r.end < b || r.parts == null) continue;
+                StringBuilder all = new StringBuilder();
+                List<Ruby> ps = new ArrayList<>();
+                boolean hit = false;
+                for (Ruby p : r.parts) {
+                    Ruby q = p.start == a && p.end == b ? new Ruby(a, b, rd) : p;
+                    if (q != p) hit = true;
+                    ps.add(q);
+                    all.append(q.reading);
+                }
+                if (!hit) continue;
+                out.set(first, new Ruby(r.start, r.end, all.toString(), ps));
+            }
+            for (int i = a; i < b; i++) used[i] = true;
+        }
+        return out;
     }
 
     private static Object field(Object o, String name) throws Exception {
@@ -872,6 +973,9 @@ public final class Furigana {
                 && "名詞".equals(next.getPartOfSpeechLevel1()) && "普通名詞".equals(next.getPartOfSpeechLevel2())
                 && !String.valueOf(next.getPartOfSpeechLevel3()).contains("助数詞"))
             return "ナニ";
+        // 泡沫：歌词里是 うたかた（花泡沫、泡沫の夢）；泡沫夢幻、夢幻泡沫、泡沫的 这类汉语词才读 ほうまつ
+        if (s.equals("泡沫") && reading.equals("ホウマツ") && (ns.isEmpty() || !Kana.isKanji(ns.charAt(0)))
+                && !(prev != null && prev.getSurface().equals("夢幻"))) return "ウタカタ";
         // 度が過ぎる、度が増す：程度的 ど（词典给 たび）
         if (s.equals("度") && reading.equals("タビ") && ns.startsWith("が")) return "ド";
         // 良い（原形）：歌词里几乎都唱 いい；良く、良かった 只能读 よ，不动
@@ -1142,6 +1246,16 @@ public final class Furigana {
     static List<Ruby> correct(String line, List<Ruby> rubies, List<Token> tokens, String romajiLine) {
         String roma = Kana.cleanRomaji(romajiLine);
         if (roma.isEmpty()) return null;
+        int miss = romaMismatch;
+        // 先只按完整的音节切（sora wo 不会切成 s＋o），切不通再不限制
+        List<Ruby> r = correct(line, rubies, tokens, roma, "(?:[bcdfghjkmnprstvwyz]{0,3}[aeiou]|n)+?");
+        if (r != null) return r;
+        romaMismatch = miss;
+        return correct(line, rubies, tokens, roma, "[a-z]+?");
+    }
+
+    /** any：读音和词典不同的汉字段在罗马音里允许是什么 */
+    private static List<Ruby> correct(String line, List<Ruby> rubies, List<Token> tokens, String roma, String any) {
         // 非汉字部分的读音：假名直接用，助词用发音（は→わ），其他字符（英文字母）原样
         String[] kanaAt = new String[line.length()];
         for (Token t : tokens) {
@@ -1179,7 +1293,7 @@ public final class Furigana {
             for (int i = g[0]; i < g[1]; i++) pred.append(rubies.get(i).reading);
             // 词典没读音的空位（随）：没有预测可依，尽量多吃（最短匹配会只吃 ma，把剩下的推给后面的词，整行对不上）
             if (pred.length() == 0) re.append("([a-z]+)");
-            else re.append("(").append(Kana.romajiPattern(pred.toString())).append("|[a-z]+?)");
+            else re.append("(").append(Kana.romajiPattern(pred.toString())).append("|").append(any).append(")");
             pos = ge;
         }
         appendLiteral(re, kanaAt, pos, line.length(), kanaRun);

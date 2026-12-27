@@ -146,7 +146,7 @@ final class SongCache {
         return out;
     }
 
-    /** 在后台线程调用 */
+    /** 马上能查到，写文件放到后台 */
     static synchronized void saveTitle(String key, List<Furigana.Ruby> rs) {
         if (rs.isEmpty() || key.indexOf('\t') >= 0 || key.indexOf('\n') >= 0) return;
         StringBuilder b = new StringBuilder();
@@ -154,10 +154,16 @@ final class SongCache {
         java.util.LinkedHashMap<String, String> m = titles();
         if (b.toString().equals(m.put(key, b.toString()))) return;
         while (m.size() > 2000) m.remove(m.keySet().iterator().next());
+        Hook.runInWorker(SongCache::writeTitles);
+    }
+
+    private static void writeTitles() {
         try {
             List<String> rows = new ArrayList<>();
             rows.add(stamp());
-            for (Map.Entry<String, String> e : m.entrySet()) rows.add(e.getKey() + "\t" + e.getValue());
+            synchronized (SongCache.class) {
+                for (Map.Entry<String, String> e : titles().entrySet()) rows.add(e.getKey() + "\t" + e.getValue());
+            }
             File f = new File(dir().getParentFile(), DIR + "_" + TITLES), tmp = new File(f.getPath() + ".tmp");
             Files.write(tmp.toPath(), rows, StandardCharsets.UTF_8);
             tmp.renameTo(f);
@@ -171,6 +177,8 @@ final class SongCache {
         try {
             File[] fs = dir().listFiles();
             if (fs != null) for (File f : fs) f.delete();
+            synchronized (SongCache.class) { titles = new java.util.LinkedHashMap<>(); }
+            new File(dir().getParentFile(), DIR + "_" + TITLES).delete();
             Log.i(Hook.TAG, "注音缓存：已清空");
         } catch (Throwable t) {
             Log.w(Hook.TAG, "注音缓存：清空失败 " + t);

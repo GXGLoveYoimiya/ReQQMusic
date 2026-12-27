@@ -451,8 +451,9 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     for (Object[] l : lines) texts.add((String) l[0]);
                     currentSentences = texts;
                     pushRecent(texts);
+                    headerTitle(texts);
                     songPending = false;
-                    lineCache.clear(); Fonts.clearLangCache();
+                    lineCache.clear();
                     refreshLyrics();
                     if (controlRuby && savedJp) worker.execute(() -> ControlRuby.save(recentSongs, sentenceCache));
                     Log.i(TAG, "命中本地注音缓存（" + (savedJp ? "日文歌" : "非日文歌") + "）：" + texts.size() + " 句，首句：" + texts.get(0));
@@ -466,8 +467,9 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     rememberRoma(lines, romaLines);
                     currentSentences = cachedTexts;
                     pushRecent(cachedTexts);
+                    headerTitle(cachedTexts);
                     songPending = false;
-                    lineCache.clear(); Fonts.clearLangCache();
+                    lineCache.clear();
                     refreshLyrics();
                     // 存进按歌的缓存（共享缓存只留最近的一部分）；缺的行这次没有，存下后下次读到的也没有，显示时照样按需补算
                     worker.execute(() -> SongCache.save(lines, romaLines, true, sentenceCache));
@@ -480,7 +482,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 songPending = true;
                 main.postDelayed(() -> worker.execute(() -> {
                     long t = System.currentTimeMillis();
-                    try { annotateSong(lines, romaLines); } finally { songPending = false; lineCache.clear(); Fonts.clearLangCache(); refreshLyrics(); }
+                    try { annotateSong(lines, romaLines); } finally { songPending = false; lineCache.clear(); refreshLyrics(); }
                     Log.i(TAG, "耗时 " + (System.currentTimeMillis() - t) + "ms");
                     scheduleRelease();
                 }), SONG_START_DELAY_MS);
@@ -493,9 +495,25 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
     private static void pushRecent(List<String> texts) {
         synchronized (recentSongs) {
             recentSongs.add(0, texts);
-            Fonts.clearLangCache();
+           
             Fonts.onSong(texts);
             while (recentSongs.size() > 3) recentSongs.remove(recentSongs.size() - 1);
+        }
+    }
+
+    /** 歌词第一行“歌名 - 歌手”里歌名的读音交给播放页的歌名用：QQ音乐 提前加载下一首时就备好了，切过去直接带注音 */
+    private static void headerTitle(List<String> texts) {
+        if (!PlayerTitle.active) return;
+        for (int i = 0; i < 3 && i < texts.size(); i++) {
+            String t = texts.get(i);
+            int dash = t == null ? -1 : t.indexOf(" - ");
+            if (dash <= 0) continue;
+            String title = PlayerTitle.main(t.substring(0, dash));
+            List<Furigana.Ruby> rs = sentenceCache.get(t), out = new ArrayList<>();
+            if (rs == null || !t.startsWith(title)) return;
+            for (Furigana.Ruby r : rs) if (r.end <= title.length()) out.add(r);
+            if (!out.isEmpty()) PlayerTitle.known(title, out);
+            return;
         }
     }
 
@@ -558,6 +576,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             NameLookup.load();
             Furigana.pendingWords.get().clear();
             final java.util.Map<String, String> lineRoma = new java.util.HashMap<>(); // 每句用到的罗马音（查到新词后重算用）
+            List<String> sure = new ArrayList<>();  // 注音和罗马音对上的句子
             List<String> who = new ArrayList<>();   // 要现场查读音的人名
             List<Integer> nameLines = new ArrayList<>(); // 含人名的行（标题行、作词作曲行），查到后重算
             songJapanese = jp;
@@ -603,8 +622,10 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 if (!Furigana.isCredit(text) && !Kana.looksJapanese(text) && Kana.hasChineseOnly(text)) { sentenceCache.put(text, Collections.emptyList()); continue; }
                 lineRoma.put(text, r == null ? "" : r);
                 songRoma.put(text, r == null ? "" : r);
+                int miss = Furigana.romaMismatch;
                 List<Furigana.Ruby> rb = Furigana.annotate(text, r, true);
                 if (r != null) {
+                    if (miss == Furigana.romaMismatch) sure.add(text);
                     withRoma++;
                     // 只为统计“校正了几句”再算一遍无罗马音的结果；这一遍记下的待查词不算（这句有罗马音，不用查）
                     java.util.Set<String> keep = new java.util.HashSet<>(Furigana.pendingWords.get());
@@ -615,11 +636,22 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 sentenceCache.put(text, rb);
                 done++;
             }
+            // 歌名里的词按这首歌里唱的读（泡沫 唱 うたかた，歌名 花泡沫 就读 はなうたかた）
+            final java.util.Map<String, String> sung = Furigana.sungWords(sure, sentenceCache);
+            for (int k : nameLines) {
+                String t = (String) lines.get(k)[0];
+                int dash = t.indexOf(" - ");
+                if (k >= 3 || dash <= 0 || !Furigana.rawCache.containsKey(t)) continue;
+                List<Furigana.Ruby> tl = Furigana.withSung(t, dash, Furigana.rawCache.get(t), sung);
+                Furigana.rawCache.put(t, tl);
+                sentenceCache.put(t, RubyFix.apply(t, tl));
+            }
             currentSentences = texts;
             pushRecent(texts);
+            headerTitle(texts);
             if (controlRuby && jp) ControlRuby.save(recentSongs, sentenceCache);
             SongCache.save(lines, roma, jp, sentenceCache);
-            lineCache.clear(); Fonts.clearLangCache();
+            lineCache.clear();
             final List<String> words = new ArrayList<>(Furigana.pendingWords.get());
             Furigana.pendingWords.get().clear();
             if (!who.isEmpty() || !words.isEmpty()) {
@@ -638,7 +670,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     if (gotName) for (int k : nameLines) {
                         String t = (String) lines.get(k)[0];
                         int dash = t.indexOf(" - ");
-                        sentenceCache.put(t, k < 3 && dash > 0 ? titleLine(t, dash) : Furigana.annotate(t, null, true));
+                        sentenceCache.put(t, k < 3 && dash > 0 ? RubyFix.apply(t, Furigana.withSung(t, dash, titleLine(t, dash), sung)) : Furigana.annotate(t, null, true));
                     }
                     if (gotWord) for (java.util.Map.Entry<String, String> e : lineRoma.entrySet()) {
                         boolean has = false;
@@ -646,7 +678,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                         if (has) sentenceCache.put(e.getKey(), Furigana.annotate(e.getKey(), e.getValue().isEmpty() ? null : e.getValue(), true));
                     }
                     Furigana.pendingWords.get().clear();
-                    lineCache.clear(); Fonts.clearLangCache();
+                    lineCache.clear();
                     if (controlRuby) ControlRuby.save(recentSongs, sentenceCache);
                     SongCache.save(lines, roma, true, sentenceCache);
                     refreshLyrics();
@@ -781,7 +813,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             scheduleRelease();
         } else raw = RubyFix.apply(line, raw);
         sentenceCache.put(line, raw);
-        lineCache.clear(); Fonts.clearLangCache();
+        lineCache.clear();
         if (controlRuby) ControlRuby.save(recentSongs, sentenceCache);
         refreshLyrics();
     }
@@ -1281,7 +1313,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 // 用实际画出来的歌词字体量（正在唱的那句换画笔时，这支画笔上可能还是 QQ 原字体，量出来偏矮，注音会压到字上）
                 Paint q = new Paint(p);
                 android.graphics.Typeface cur = p.getTypeface();
-                android.graphics.Typeface song = Fonts.songTypeface(cur == null ? 400 : cur.getWeight(), cur != null && cur.isItalic());
+                android.graphics.Typeface song = Fonts.lineTypeface(s, cur == null ? 400 : cur.getWeight(), cur != null && cur.isItalic());
                 if (song != null) q.setTypeface(song);
                 q.getTextBounds(s, 0, s.length(), tb);
                 StringBuilder all = new StringBuilder();

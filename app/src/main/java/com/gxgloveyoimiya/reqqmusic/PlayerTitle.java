@@ -53,8 +53,12 @@ final class PlayerTitle {
         protected boolean removeEldestEntry(Map.Entry<String, List<Furigana.Ruby>> e) { return size() > 32; }
     });
 
+    /** 播放页歌名注音在这个进程里开着 */
+    static volatile boolean active;
+
     static void init() {
         if (!font && !ruby && notes == 0) return;
+        active = ruby;
         if (ruby) hookLongPress();
         XposedHelpers.findAndHookMethod(TextView.class, "setTypeface", Typeface.class, new XC_MethodHook() {
             @Override
@@ -313,7 +317,8 @@ final class PlayerTitle {
                 r = title ? Hook.titleLine(text, text.length()) : Furigana.nameRubies(text, 0, text.length(), null);
                 r = withoutNotes(text, r);
                 if (hint != null) r = merge(r, hint);
-                SongCache.saveTitle(key, r);
+                List<Furigana.Ruby> known = title ? SongCache.title(key) : null; // 等词典的时候歌词那边已经给出了读音
+                if (known != null) r = known; else SongCache.saveTitle(key, r);
                 r = RubyFix.apply(text, r);
             }
             catch (Throwable e) { Log.w(Hook.TAG, "播放页歌名注音: " + e); r = Collections.emptyList(); }
@@ -338,7 +343,9 @@ final class PlayerTitle {
         String main = text.substring(0, cut).trim();
         if (Kana.hasKana(main)) return true;
         if (main.isEmpty() || Kana.hasChineseOnly(main)) return false;
-        if (Fonts.lyricsContain(main)) return Fonts.songLang == Fonts.JA;
+        int l = Fonts.langOfTitle(main);
+        if (l >= 0) return l == Fonts.JA;
+        if (Fonts.inJapaneseSong(main)) return true;
         // 歌词还没加载好：写法只能是日文的（百花繚乱），或以前确认过、标过读音的（群青），直接标，免得过一会儿才冒出来
         return Fonts.mainLang(main) == Fonts.JA || SongCache.title("T:" + text) != null;
     }
@@ -398,6 +405,20 @@ final class PlayerTitle {
     static void fixChanged(String text) {
         cache.remove("T:" + text);
         cache.remove("S:" + text);
+        reapply(text);
+    }
+
+    /** 从歌词得到了这个歌名的读音：和现在的不同就换上 */
+    static void known(String text, List<Furigana.Ruby> rs) {
+        String key = "T:" + text;
+        List<Furigana.Ruby> now = RubyFix.apply(text, rs), old = cache.get(key);
+        SongCache.saveTitle(key, rs);
+        if (old != null && old.toString().equals(now.toString())) return;
+        cache.put(key, now);
+        reapply(text);
+    }
+
+    private static void reapply(String text) {
         new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
             List<TextView> vs;
             synchronized (titles) { vs = new java.util.ArrayList<>(titles.keySet()); }
@@ -533,7 +554,7 @@ final class PlayerTitle {
     // ---------------------------------------------------------------- 括号整理
 
     /** 第一个括号之前的部分（判断语言用，括号里常是中文翻译） */
-    private static String main(String text) {
+    static String main(String text) {
         int cut = text.length();
         for (int k = 0; k < text.length(); k++) if ("(（[【".indexOf(text.charAt(k)) >= 0) { cut = k; break; }
         String m = text.substring(0, cut).trim();
