@@ -41,6 +41,15 @@ final class LyricTitle {
                     if (md == null) return;
                     String artist = md.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST);
                     String name = ControlTiming.curName, singer = ControlTiming.curSinger;
+                    // 卡片显示的是歌名（不是歌词）时：歌名也只留原文，去掉括号里的翻译
+                    String title = md.getString(android.media.MediaMetadata.METADATA_KEY_TITLE);
+                    if (title != null && name != null && title.equals(name)) {
+                        String t2 = trimNotes(title);
+                        if (t2 != null && !t2.equals(title)) {
+                            md = ControlRuby.withExtra(md, android.media.MediaMetadata.METADATA_KEY_TITLE, t2);
+                            p.args[0] = md;
+                        }
+                    }
                     if (artist != null && name != null && singer != null && artist.equals(name + "-" + singer)) {
                         // QQ音乐 写的“歌名-歌手”：分隔符换成“ · ”，并记下歌名长度，系统界面里把两部分区分开显示
                         String a = trimNotes(name), b = trimNotes(singer);

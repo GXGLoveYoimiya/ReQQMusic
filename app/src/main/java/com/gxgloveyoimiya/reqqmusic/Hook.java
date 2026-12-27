@@ -1015,7 +1015,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
     /** 图层上下各多留的高度（控件高度的倍数），够渐隐带用 */
     private static final float FEED_WIDE = 0.5f;
     /** 滚到两行正中间时，渐隐带向窗口里面加宽多少（控件高度的倍数） */
-    private static final float FEED_IN = 0.45f;
+    private static final float FEED_IN = 0.7f;
 
     /**
      * 封面那行的上下渐隐（文字和注音一起）：不透明的范围 = 注音顶端到这一行底部。
@@ -1030,7 +1030,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         float pitch = feedPitch.containsKey(v) ? feedPitch.get(v) : h * 1.5f;
         // 静止时上下相邻两行之间的空隙只有一小条：渐隐带不超过它的六成，免得露出上下行的边
         float gap = pitch - h - room;
-        if (gap > 0) base = Math.min(base, gap * 0.6f);
+        base = gap > 0 ? Math.min(base, gap * 0.6f) : Math.min(base, 2f); // 没有空隙时上一行底部紧挨着窗口：不留渐隐带
         long now = android.os.SystemClock.uptimeMillis();
         long[] st = feedScroll.get(v);
         if (st == null) feedScroll.put(v, st = new long[]{sy, sy, 0});
@@ -1041,7 +1041,8 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         float wide = h * FEED_WIDE, in = h * FEED_IN * m;
         float y0 = sy - room - wide, y3 = sy + h + wide, tot = y3 - y0;
         if (tot <= 1) return;
-        float a = (wide - base) / tot, b = (wide + in) / tot, c2 = (wide + room + h - in) / tot, d = (wide + room + h + base) / tot;
+        // 换句滚动时上沿的外边也往里收：往上滑走的上一句尽早淡出，不等新句停稳还剩一截
+        float a = (wide - base * (1f - m) + in * 0.5f) / tot, b = (wide + in) / tot, c2 = (wide + room + h - in) / tot, d = (wide + room + h + base) / tot;
         if (b > c2) b = c2 = (b + c2) / 2f;
         // 平滑的渐变（两端缓、中间快），比直线渐变更不显边
         int[] col = {0x00FFFFFF, 0x00FFFFFF, 0x26FFFFFF, 0x80FFFFFF, 0xD9FFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xD9FFFFFF, 0x80FFFFFF, 0x26FFFFFF, 0x00FFFFFF, 0x00FFFFFF};

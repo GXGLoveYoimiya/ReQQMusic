@@ -81,8 +81,15 @@ final class PlayerTitle {
                 try {
                     TextView tv = (TextView) p.thisObject;
                     int k = kind(tv);
-                    if (k <= 0) return;
+                    if (k == 0) return;
                     CharSequence in = (CharSequence) p.args[0];
+                    // 还没放进容器（切歌时 QQ 先给新的一页设文字）：按 id 先处理好，免得先露出原字体再闪一下；
+                    // 原来的文字记下，放进容器后发现不是播放页再还原
+                    if (k < 0) {
+                        k = idKind(tv);
+                        if (k == 0) return;
+                        tv.setTag(TAG_RAW, in);
+                    }
                     if (k <= 2 && in != null && !(in instanceof Spanned && ((Spanned) in).getSpans(0, in.length(), Ruby.class).length > 0)) {
                         CharSequence shaped = shape(in.toString(), k == 1);
                         if (shaped != null) p.args[0] = shaped;
@@ -102,8 +109,20 @@ final class PlayerTitle {
                     if (k < 0) { // 还没放进播放页的容器：放进去后再处理一次（不然这首歌的歌名就一直没有注音）
                         tv.post(() -> {
                             try {
-                                CharSequence t = tv.getText();
-                                if (kind(tv) > 0 && t != null) tv.setText(t.toString());
+                                Object raw = tv.getTag(TAG_RAW);
+                                tv.setTag(TAG_RAW, null);
+                                CharSequence t = raw instanceof CharSequence ? (CharSequence) raw : tv.getText();
+                                int k2 = kind(tv);
+                                if (k2 > 0 && t != null) tv.setText(t.toString());
+                                else if (k2 == 0 && raw != null) { // 不是播放页的控件：文字和字体还原
+                                    own.set(Boolean.TRUE);
+                                    try {
+                                        tv.setText((CharSequence) raw);
+                                        Typeface o = orig.get(tv);
+                                        if (ours.contains(tv.getTypeface())) tv.setTypeface(o);
+                                    } finally { own.remove(); }
+                                    orig.remove(tv);
+                                }
                             } catch (Throwable e) {
                                 Log.w(Hook.TAG, "播放页歌名: " + e);
                             }
@@ -112,6 +131,7 @@ final class PlayerTitle {
                     }
                     if (k == 0) return;
                     if (k <= 2) {
+                        showBelow(tv, k == 1);
                         titles.put(tv, k == 1 ? Boolean.TRUE : Boolean.FALSE);
                         if (ruby) annotate(tv, k == 1);
                         else lift(tv, false);
@@ -122,6 +142,13 @@ final class PlayerTitle {
             }
         });
         Log.i(Hook.TAG, "播放页歌名：已挂钩（字体 " + font + "，注音 " + ruby + "）");
+    }
+
+    /** 只按 id 看是哪一种（不看容器）：1 歌名 / 2 歌手 / 3 制作团队 / 0 都不是。先调用过 kind() */
+    private static int idKind(TextView tv) {
+        int id = tv.getId();
+        if (id == android.view.View.NO_ID || idTitle <= 0) return 0;
+        return id == idTitle ? 1 : id == idSinger && id > 0 ? 2 : id == idCredits && id > 0 ? 3 : 0;
     }
 
     /** 1 = 歌名，2 = 歌手，3 =“制作团队”，0 = 别的控件，-1 = 是这几个 id 但还没放进容器 */
@@ -451,6 +478,7 @@ final class PlayerTitle {
         if (text.indexOf('(') < 0 && text.indexOf('（') < 0) return null;
         android.text.SpannableStringBuilder out = new android.text.SpannableStringBuilder();
         List<Furigana.Ruby> hint = new java.util.ArrayList<>();
+        List<String> under = new java.util.ArrayList<>(); // 小字模式：挪到下面一行的翻译
         boolean changed = false;
         int i = 0, n = text.length();
         while (i < n) {
@@ -473,10 +501,14 @@ final class PlayerTitle {
             } else if (notes != 0 && LyricTitle.originalName(in, seg)) {
                 out.delete(segStart, out.length());
                 out.append(in);
+                if (notes == 1) under.add(seg);
                 changed = true;
             } else if (chineseNote(in)) {
                 if (notes == 2) {
                     out.delete(segEnd, out.length());
+                } else if (notes == 1) {
+                    out.delete(segEnd, out.length());
+                    under.add(in);
                 } else {
                     int st = out.length();
                     out.append(text, i, close + 1);
@@ -484,7 +516,6 @@ final class PlayerTitle {
                         Typeface hans = Fonts.lyricTypeface(Fonts.HANS, 400, false);
                         if (hans != null) out.setSpan(new android.text.style.TypefaceSpan(hans), st, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     }
-                    if (notes == 1) out.setSpan(new android.text.style.RelativeSizeSpan(0.72f), st, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }
                 changed = true;
             } else {
@@ -495,7 +526,77 @@ final class PlayerTitle {
         if (!changed) return null;
         while (out.length() > 0 && out.charAt(out.length() - 1) == ' ') out.delete(out.length() - 1, out.length());
         if (!hint.isEmpty()) hints.put(out.toString(), hint);
+        if (!under.isEmpty()) belowText.put(out.toString(), String.join(" / ", under));
         return out;
+    }
+
+    /** 整理后的歌名、歌手 → 显示在它下面的小字翻译 */
+    private static final Map<String, String> belowText = Collections.synchronizedMap(new java.util.HashMap<>());
+
+    /** 在控件下方画一行小字（翻译）：画在和下一行之间的空隙里，不改变布局 */
+    static final class Below extends android.graphics.drawable.Drawable {
+        final TextView tv;
+        final boolean title;
+        String text;
+        private final android.text.TextPaint paint = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+
+        Below(TextView tv, boolean title) { this.tv = tv; this.title = title; }
+
+        @Override
+        public void draw(android.graphics.Canvas c) {
+            try {
+                android.text.Layout l = tv.getLayout();
+                if (text == null || text.isEmpty() || l == null || l.getLineCount() == 0) return;
+                float size = tv.getTextSize() * (title ? 0.4f : 0.78f);
+                paint.setTextSize(size);
+                Typeface tf = font ? Fonts.lyricTypeface(Fonts.HANS, 400, false) : null;
+                paint.setTypeface(tf != null ? tf : Typeface.DEFAULT);
+                int col = tv.getCurrentTextColor();
+                paint.setColor(col);
+                paint.setAlpha((int) (android.graphics.Color.alpha(col) * 0.6f));
+                int last = l.getLineCount() - 1;
+                float base = tv.getTotalPaddingTop() + l.getLineBaseline(last);
+                Paint.FontMetrics fm = paint.getFontMetrics();
+                float y = base + tv.getPaint().descent() + size * 0.15f - fm.ascent;
+                float x = tv.getTotalPaddingLeft() + tv.getScrollX();
+                float w = tv.getWidth() - tv.getTotalPaddingLeft() - tv.getTotalPaddingRight();
+                CharSequence t = android.text.TextUtils.ellipsize(text, paint, Math.max(0, w), android.text.TextUtils.TruncateAt.END);
+                c.drawText(t, 0, t.length(), x, y, paint);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /** 按控件现在的文字显示或去掉下方小字 */
+    private static void showBelow(TextView tv, boolean title) {
+        try {
+            CharSequence cs = tv.getText();
+            String note = notes == 1 && cs != null ? belowText.get(cs.toString()) : null;
+            Object tag = tv.getTag(TAG_BELOW);
+            Below b = tag instanceof Below ? (Below) tag : null;
+            if (note == null) {
+                if (b != null && b.text != null) { b.text = null; b.invalidateSelf(); tv.invalidate(); }
+                return;
+            }
+            if (b == null) {
+                b = new Below(tv, title);
+                tv.setTag(TAG_BELOW, b);
+                final Below bb = b;
+                tv.getOverlay().add(b);
+                tv.addOnLayoutChangeListener((v, l, t, r, b2, ol, ot, or, ob) -> bb.setBounds(0, 0, v.getWidth(), v.getHeight()));
+                b.setBounds(0, 0, tv.getWidth(), tv.getHeight());
+            }
+            b.text = note;
+            unclip(tv);
+            b.invalidateSelf();
+            tv.invalidate();
+        } catch (Throwable e) {
+            Log.w(Hook.TAG, "播放页歌名小字: " + e);
+        }
     }
 
     /** 括号里的中文说明上不标注音 */
@@ -552,19 +653,22 @@ final class PlayerTitle {
         if (lp.topMargin == base - extra) return;
         lp.topMargin = base - extra;
         tv.setLayoutParams(lp);
-        if (extra > 0) {
-            android.view.ViewParent p = tv.getParent();
-            for (int up = 0; up < 2 && p instanceof android.view.ViewGroup; up++, p = p.getParent()) {
-                ((android.view.ViewGroup) p).setClipChildren(false);
-                ((android.view.ViewGroup) p).setClipToPadding(false);
-            }
-            // 父容器不裁剪后，滚动的长歌名会越过自己的右边界跑到红心下面：控件自己按左右边界裁剪（上下放宽）
-            if (tv.getTag(TAG_CLIP) == null) {
-                tv.setTag(TAG_CLIP, Boolean.TRUE);
-                tv.addOnLayoutChangeListener((v, l, t, r, b2, ol, ot, or, ob) -> clipSides(v));
-            }
-            clipSides(tv);
+        if (extra > 0) unclip(tv);
+    }
+
+    /** 让控件能画到自己上下边界之外（注音、下方小字）：上面两层父容器不裁剪，控件自己只按左右边界裁剪 */
+    private static void unclip(TextView tv) {
+        android.view.ViewParent p = tv.getParent();
+        for (int up = 0; up < 2 && p instanceof android.view.ViewGroup; up++, p = p.getParent()) {
+            ((android.view.ViewGroup) p).setClipChildren(false);
+            ((android.view.ViewGroup) p).setClipToPadding(false);
         }
+        // 父容器不裁剪后，滚动的长歌名会越过自己的右边界跑到红心下面：控件自己按左右边界裁剪（上下放宽）
+        if (tv.getTag(TAG_CLIP) == null) {
+            tv.setTag(TAG_CLIP, Boolean.TRUE);
+            tv.addOnLayoutChangeListener((v, l, t, r, b2, ol, ot, or, ob) -> clipSides(v));
+        }
+        clipSides(tv);
     }
 
     private static void clipSides(android.view.View v) {
@@ -582,6 +686,10 @@ final class PlayerTitle {
     private static final int TAG_BASE = 0x7e5a1701;
     /** 已加过“左右裁剪”监听的 tag key */
     private static final int TAG_CLIP = 0x7e5a1702;
+    /** 还没放进容器时 QQ 设的原文字（放进容器后发现不是播放页时还原用） */
+    private static final int TAG_RAW = 0x7e5a1703;
+    /** 下方小字（Below）存在控件上的 tag key */
+    private static final int TAG_BELOW = 0x7e5a1704;
 
     /** 汉字上方画假名：这一段的宽度取汉字和假名里较宽的，行高加上假名的高度 */
     static final class Ruby extends ReplacementSpan {

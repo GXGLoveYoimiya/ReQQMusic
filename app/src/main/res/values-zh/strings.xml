@@ -217,9 +217,9 @@
     <string name="pref_title_ruby_summary">在封面页和歌词页的日文歌名、歌手名上方标注读音。需开启“日文歌词注音”，重启 QQ音乐 后生效</string>
     <string name="group_title">歌名和歌手</string>
     <string name="pref_title_notes">括号里的翻译</string>
-    <string name="pref_title_notes_summary">播放页歌名、歌手后面括号里的中文翻译和说明，如“記憶の旅 (记忆之旅)”。设为小字或隐藏时，“初音未来 (初音ミク)”只显示“初音ミク”。重启 QQ音乐 后生效</string>
+    <string name="pref_title_notes_summary">播放页歌名、歌手后面括号里的中文翻译和说明，如“記憶の旅 (记忆之旅)”。选“小字显示在下方”或“隐藏”时，歌名、歌手只显示原文，例如“初音未来 (初音ミク)”只显示“初音ミク”，播放控件上也只显示原文。重启 QQ音乐 后生效</string>
     <string name="title_notes_show">照常显示</string>
-    <string name="title_notes_small">小字显示</string>
+    <string name="title_notes_small">小字显示在下方</string>
     <string name="title_notes_hide">隐藏</string>
     <string name="settings_restart_title">重新启动</string>
     <string name="settings_restart_systemui">重新启动系统界面</string>
