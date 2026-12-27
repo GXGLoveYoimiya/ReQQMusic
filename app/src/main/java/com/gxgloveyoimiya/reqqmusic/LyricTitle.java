@@ -79,7 +79,17 @@ final class LyricTitle {
             if (c == '(' || c == '（') {
                 int close = -1;
                 for (int j = i + 1; j < n; j++) if (s.charAt(j) == ')' || s.charAt(j) == '）') { close = j; break; }
-                if (close > i && dropNote(s.substring(i + 1, close).trim(), out)) {
+                String in = close > i ? s.substring(i + 1, close).trim() : "";
+                if (close > i && originalName(in, out)) {
+                    // 初音未来 (初音ミク)：括号里是日文原名，外面是中文译名，改成只显示原名
+                    int st = segmentStart(out);
+                    out.setLength(st);
+                    if (st > 0 && out.charAt(st - 1) != ' ') out.append(' ');
+                    out.append(in);
+                    i = close + 1;
+                    continue;
+                }
+                if (close > i && dropNote(in, out)) {
                     while (out.length() > 0 && out.charAt(out.length() - 1) == ' ') out.setLength(out.length() - 1);
                     i = close + 1;
                     continue;
@@ -90,6 +100,21 @@ final class LyricTitle {
         }
         String r = out.toString().replaceAll(" {2,}", " ").trim();
         return r.isEmpty() ? s : r;
+    }
+
+    /** out 末尾这一段（上一个 / 或开头之后）的起点，去掉开头的空格 */
+    private static int segmentStart(CharSequence out) {
+        int st = out.length();
+        while (st > 0 && out.charAt(st - 1) != '/' && out.charAt(st - 1) != '、') st--;
+        while (st < out.length() && out.charAt(st) == ' ') st++;
+        return st;
+    }
+
+    /** 括号里是日文原名（有假名也有汉字，不是说明），外面那段是没有假名的汉字名（中文译名） */
+    static boolean originalName(String in, CharSequence out) {
+        if (in.isEmpty() || NOTE.matcher(in).find() || !Kana.hasKana(in) || !Kana.hasKanji(in)) return false;
+        String seg = out.subSequence(segmentStart(out), out.length()).toString().trim();
+        return !seg.isEmpty() && Kana.hasKanji(seg) && !Kana.hasKana(seg);
     }
 
     private static boolean dropNote(String in, CharSequence before) {

@@ -25,6 +25,8 @@ final class PlayerTitle {
     private PlayerTitle() {}
 
     static volatile boolean font, ruby;
+    /** 歌名、歌手括号里的中文翻译和说明：0 照常显示，1 小字显示，2 隐藏 */
+    static volatile int notes;
 
     /** 歌名、歌手、歌词页歌手旁“制作团队”按钮的资源名（QQ音乐 21.0.7.8） */
     private static final String ID_TITLE = "l2x", ID_SINGER = "kqz", ID_CREDITS = "l4r";
@@ -45,9 +47,14 @@ final class PlayerTitle {
         protected boolean removeEldestEntry(Map.Entry<String, List<Furigana.Ruby>> e) { return size() > 64; }
     });
     private static final Set<String> pending = Collections.synchronizedSet(new java.util.HashSet<>());
+    /** 整理后的歌手文字 → 从括号读音得来的注音（括号已去掉，读音改标在名字上方） */
+    private static final Map<String, List<Furigana.Ruby>> hints = Collections.synchronizedMap(new java.util.LinkedHashMap<String, List<Furigana.Ruby>>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, List<Furigana.Ruby>> e) { return size() > 32; }
+    });
 
     static void init() {
-        if (!font && !ruby) return;
+        if (!font && !ruby && notes == 0) return;
         XposedHelpers.findAndHookMethod(TextView.class, "setTypeface", Typeface.class, new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam p) {
@@ -59,7 +66,7 @@ final class PlayerTitle {
                     Typeface t = (Typeface) p.args[0];
                     if (t != null && ours.contains(t)) return;
                     orig.put(tv, t);
-                    Typeface want = want(tv, t);
+                    Typeface want = want(tv, tv.getText(), t);
                     if (want != null) p.args[0] = want;
                 } catch (Throwable e) {
                     Log.w(Hook.TAG, "播放页歌名: " + e);
@@ -68,16 +75,45 @@ final class PlayerTitle {
         });
         XposedHelpers.findAndHookMethod(TextView.class, "setText", CharSequence.class, TextView.BufferType.class, new XC_MethodHook() {
             @Override
+            protected void beforeHookedMethod(MethodHookParam p) {
+                if (own.get() != null) return;
+                try {
+                    TextView tv = (TextView) p.thisObject;
+                    int k = kind(tv);
+                    if (k <= 0) return;
+                    CharSequence in = (CharSequence) p.args[0];
+                    if (k <= 2 && in != null && !(in instanceof Spanned && ((Spanned) in).getSpans(0, in.length(), Ruby.class).length > 0)) {
+                        CharSequence shaped = shape(in.toString(), k == 1);
+                        if (shaped != null) p.args[0] = shaped;
+                    }
+                    if (font) refont(tv, (CharSequence) p.args[0]);
+                } catch (Throwable e) {
+                    Log.w(Hook.TAG, "播放页歌名: " + e);
+                }
+            }
+
+            @Override
             protected void afterHookedMethod(MethodHookParam p) {
                 if (own.get() != null) return;
                 try {
                     TextView tv = (TextView) p.thisObject;
                     int k = kind(tv);
+                    if (k < 0) { // 还没放进播放页的容器：放进去后再处理一次（不然这首歌的歌名就一直没有注音）
+                        tv.post(() -> {
+                            try {
+                                CharSequence t = tv.getText();
+                                if (kind(tv) > 0 && t != null) tv.setText(t.toString());
+                            } catch (Throwable e) {
+                                Log.w(Hook.TAG, "播放页歌名: " + e);
+                            }
+                        });
+                        return;
+                    }
                     if (k == 0) return;
-                    if (font) refont(tv);
                     if (k <= 2) {
                         titles.put(tv, k == 1 ? Boolean.TRUE : Boolean.FALSE);
                         if (ruby) annotate(tv, k == 1);
+                        else lift(tv, false);
                     }
                 } catch (Throwable e) {
                     Log.w(Hook.TAG, "播放页歌名: " + e);
@@ -87,7 +123,7 @@ final class PlayerTitle {
         Log.i(Hook.TAG, "播放页歌名：已挂钩（字体 " + font + "，注音 " + ruby + "）");
     }
 
-    /** 1 = 歌名，2 = 歌手，3 =“制作团队”，0 = 别的控件 */
+    /** 1 = 歌名，2 = 歌手，3 =“制作团队”，0 = 别的控件，-1 = 是这几个 id 但还没放进容器 */
     private static int kind(TextView tv) {
         int id = tv.getId();
         if (id == android.view.View.NO_ID) return 0;
@@ -108,6 +144,7 @@ final class PlayerTitle {
         // 歌曲列表等地方也有同名的控件：按播放页里的上一级容器区分（还没放进容器时先不管，放进去后设文字时再处理）
         android.view.ViewParent par = tv.getParent();
         int pid = par instanceof android.view.View ? ((android.view.View) par).getId() : 0;
+        if (par == null) return -1;
         if (pid == 0 || pid == android.view.View.NO_ID) return 0;
         if (k == 1 && pid != pTitle) return 0;
         if (k == 2 && pid != pCover && pid != pLyric) return 0;
@@ -120,9 +157,8 @@ final class PlayerTitle {
         return c instanceof android.app.Activity && !c.getClass().getName().contains("playernew") ? 0 : k;
     }
 
-    private static Typeface want(TextView tv, Typeface base) {
-        CharSequence s = tv.getText();
-        int lang = Fonts.detect(s == null ? "" : s, Fonts.songLang == Fonts.JA);
+    private static Typeface want(TextView tv, CharSequence s, Typeface base) {
+        int lang = kind(tv) == 3 ? Fonts.HANS : Fonts.detect(s == null ? "" : main(s.toString()), Fonts.songLang == Fonts.JA);
         int w = base == null ? 400 : base.getWeight();
         boolean it = base != null && base.isItalic();
         Typeface t = Fonts.lyricTypeface(lang, w, it);
@@ -130,11 +166,11 @@ final class PlayerTitle {
         return t;
     }
 
-    /** 按现在的文字重新选字体（文字的语言可能变了） */
-    private static void refont(TextView tv) {
+    /** 按要显示的文字重新选字体（文字的语言可能变了） */
+    private static void refont(TextView tv, CharSequence text) {
         Typeface cur = tv.getTypeface();
         if (!orig.containsKey(tv) || cur == null || !ours.contains(cur)) orig.put(tv, cur);
-        Typeface t = want(tv, orig.get(tv));
+        Typeface t = want(tv, text, orig.get(tv));
         if (t == null || t == cur) return;
         own.set(Boolean.TRUE);
         try { tv.setTypeface(t); } finally { own.remove(); }
@@ -142,7 +178,7 @@ final class PlayerTitle {
 
     /** 歌的语言判断出来（或换了歌词字体）后：当前显示的歌名重新选字体、重新注音 */
     static void refresh() {
-        if (!font && !ruby) return;
+        if (!font && !ruby && notes == 0) return;
         android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
         h.post(() -> {
             List<TextView> vs;
@@ -151,7 +187,7 @@ final class PlayerTitle {
             for (TextView tv : vs) {
                 try {
                     if (!tv.isAttachedToWindow()) continue;
-                    if (font) refont(tv);
+                    if (font) refont(tv, tv.getText());
                     Boolean isTitle = titles.get(tv);
                     if (ruby && isTitle != null) annotate(tv, isTitle);
                 } catch (Throwable e) {
@@ -169,19 +205,25 @@ final class PlayerTitle {
         if (cs == null || cs.length() == 0) return;
         String text = cs.toString();
         boolean has = cs instanceof Spanned && ((Spanned) cs).getSpans(0, cs.length(), Ruby.class).length > 0;
-        boolean ok = Kana.hasKanji(text) && (!title || japaneseTitle(text));
+        boolean ok = Kana.hasKanji(text) && (!title || japaneseTitle(text)) || !title && hints.containsKey(text);
         if (!ok) {
-            if (has) { own.set(Boolean.TRUE); try { tv.setText(text); } finally { own.remove(); } } // 之前标错了：去掉
+            if (has) { own.set(Boolean.TRUE); try { tv.setText(strip(cs)); } finally { own.remove(); } } // 之前标错了：去掉
+            lift(tv, false);
             return;
         }
-        if (has) return;
+        if (has) { lift(tv, true); return; }
         String key = (title ? "T:" : "S:") + text;
         List<Furigana.Ruby> rs = cache.get(key);
-        if (rs != null) { apply(tv, text, rs); return; }
+        if (rs != null) { apply(tv, cs, rs); return; }
         if (!pending.add(key)) return;
+        final List<Furigana.Ruby> hint = title ? null : hints.get(text);
         Hook.worker.execute(() -> {
             List<Furigana.Ruby> r;
-            try { r = title ? Hook.titleLine(text, text.length()) : Furigana.nameRubies(text, 0, text.length(), null); }
+            try {
+                r = title ? Hook.titleLine(text, text.length()) : Furigana.nameRubies(text, 0, text.length(), null);
+                r = withoutNotes(text, r);
+                if (hint != null) r = merge(r, hint);
+            }
             catch (Throwable e) { Log.w(Hook.TAG, "播放页歌名注音: " + e); r = Collections.emptyList(); }
             finally { pending.remove(key); }
             cache.put(key, r);
@@ -189,7 +231,7 @@ final class PlayerTitle {
             final List<Furigana.Ruby> fr = r;
             tv.post(() -> {
                 CharSequence now = tv.getText();
-                if (now != null && now.toString().equals(text)) apply(tv, text, fr);
+                if (now != null && now.toString().equals(text)) apply(tv, now, fr);
             });
         });
     }
@@ -207,9 +249,10 @@ final class PlayerTitle {
         return Fonts.songLang == Fonts.JA && Fonts.lyricsContain(main);
     }
 
-    private static void apply(TextView tv, String text, List<Furigana.Ruby> rs) {
-        if (rs.isEmpty()) return;
-        SpannableString ss = new SpannableString(text);
+    private static void apply(TextView tv, CharSequence cs, List<Furigana.Ruby> rs) {
+        if (rs.isEmpty()) { lift(tv, false); return; }
+        String text = cs.toString();
+        SpannableString ss = new SpannableString(cs); // 保留整理文字时加的字体、字号
         for (Furigana.Ruby r : rs) {
             if (r.start < 0 || r.end > text.length() || r.start >= r.end) continue;
             if (ss.getSpans(r.start, r.end, Ruby.class).length > 0) continue;
@@ -217,7 +260,163 @@ final class PlayerTitle {
         }
         own.set(Boolean.TRUE);
         try { tv.setText(ss); } finally { own.remove(); }
+        lift(tv, true);
     }
+
+    private static CharSequence strip(CharSequence cs) {
+        if (!(cs instanceof Spanned)) return cs;
+        SpannableString ss = new SpannableString(cs);
+        for (Ruby r : ss.getSpans(0, ss.length(), Ruby.class)) ss.removeSpan(r);
+        return ss;
+    }
+
+    // ---------------------------------------------------------------- 括号整理
+
+    /** 第一个括号之前的部分（判断语言用，括号里常是中文翻译） */
+    private static String main(String text) {
+        int cut = text.length();
+        for (int k = 0; k < text.length(); k++) if ("(（[【".indexOf(text.charAt(k)) >= 0) { cut = k; break; }
+        String m = text.substring(0, cut).trim();
+        return m.isEmpty() ? text : m;
+    }
+
+    /** 括号里是不是中文翻译、版本说明：有汉字、没有假名和拉丁字母（日文版、记忆之旅） */
+    private static boolean chineseNote(String in) {
+        return Kana.hasKanji(in) && !Kana.hasKana(in) && !in.matches(".*[A-Za-z\\uAC00-\\uD7AF].*");
+    }
+
+    /** 全是假名的括号（读音）：こまつ みかこ */
+    private static boolean kanaOnly(String in) {
+        if (in.isEmpty()) return false;
+        for (int i = 0; i < in.length(); i++) {
+            char c = in.charAt(i);
+            if (c == ' ' || c == '　' || c == '・' || c == 'ー') continue;
+            if (!(c >= 0x3041 && c <= 0x30FA)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * 整理播放页歌名、歌手的文字：
+     * 歌手名后的括号读音（开着注音时）改标在名字上方；括号里的中文翻译、版本说明用简体中文字体，按设置小字显示或隐藏；
+     * 设成小字或隐藏时，“初音未来 (初音ミク)”这种中文译名后跟日文原名的，只显示原名。没有要改的返回 null。
+     */
+    private static CharSequence shape(String text, boolean title) {
+        if (text.indexOf('(') < 0 && text.indexOf('（') < 0) return null;
+        android.text.SpannableStringBuilder out = new android.text.SpannableStringBuilder();
+        List<Furigana.Ruby> hint = new java.util.ArrayList<>();
+        boolean changed = false;
+        int i = 0, n = text.length();
+        while (i < n) {
+            char c = text.charAt(i);
+            int close = -1;
+            if (c == '(' || c == '（') for (int j = i + 1; j < n; j++) if (text.charAt(j) == ')' || text.charAt(j) == '）') { close = j; break; }
+            if (close < 0) { out.append(c); i++; continue; }
+            String in = text.substring(i + 1, close).trim();
+            int segStart = out.length();
+            while (segStart > 0 && out.charAt(segStart - 1) != '/' && out.charAt(segStart - 1) != '、') segStart--;
+            while (segStart < out.length() && out.charAt(segStart) == ' ') segStart++;
+            int segEnd = out.length();
+            while (segEnd > segStart && out.charAt(segEnd - 1) == ' ') segEnd--;
+            String seg = out.subSequence(segStart, segEnd).toString();
+            if (!title && ruby && kanaOnly(in) && Kana.hasKanji(seg) && !Kana.hasKana(seg)) {
+                // 小松未可子 (こまつ みかこ)：读音标到名字上方，括号去掉
+                out.delete(segEnd, out.length());
+                hint.add(new Furigana.Ruby(segStart, segEnd, in.replaceAll("[ 　・]", "")));
+                changed = true;
+            } else if (notes != 0 && LyricTitle.originalName(in, seg)) {
+                out.delete(segStart, out.length());
+                out.append(in);
+                changed = true;
+            } else if (chineseNote(in)) {
+                if (notes == 2) {
+                    out.delete(segEnd, out.length());
+                } else {
+                    int st = out.length();
+                    out.append(text, i, close + 1);
+                    if (font) {
+                        Typeface hans = Fonts.lyricTypeface(Fonts.HANS, 400, false);
+                        if (hans != null) out.setSpan(new android.text.style.TypefaceSpan(hans), st, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
+                    if (notes == 1) out.setSpan(new android.text.style.RelativeSizeSpan(0.72f), st, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                changed = true;
+            } else {
+                out.append(text, i, close + 1);
+            }
+            i = close + 1;
+        }
+        if (!changed) return null;
+        while (out.length() > 0 && out.charAt(out.length() - 1) == ' ') out.delete(out.length() - 1, out.length());
+        if (!hint.isEmpty()) hints.put(out.toString(), hint);
+        return out;
+    }
+
+    /** 括号里的中文说明上不标注音 */
+    private static List<Furigana.Ruby> withoutNotes(String text, List<Furigana.Ruby> rs) {
+        if (rs == null || rs.isEmpty()) return rs == null ? Collections.emptyList() : rs;
+        List<Furigana.Ruby> out = new java.util.ArrayList<>();
+        for (Furigana.Ruby r : rs) {
+            int open = -1;
+            for (int k = r.start - 1; k >= 0; k--) {
+                char c = text.charAt(k);
+                if (c == ')' || c == '）') break;
+                if (c == '(' || c == '（') { open = k; break; }
+            }
+            if (open >= 0) {
+                int close = -1;
+                for (int k = r.end; k < text.length(); k++) if (text.charAt(k) == ')' || text.charAt(k) == '）') { close = k; break; }
+                if (close > 0 && chineseNote(text.substring(open + 1, close))) continue;
+            }
+            out.add(r);
+        }
+        return out;
+    }
+
+    /** 词典注音和括号读音合起来：名字上已有词典注音的保留，没有的用括号读音 */
+    private static List<Furigana.Ruby> merge(List<Furigana.Ruby> rs, List<Furigana.Ruby> hint) {
+        List<Furigana.Ruby> out = new java.util.ArrayList<>(rs);
+        for (Furigana.Ruby h : hint) {
+            boolean covered = false;
+            for (Furigana.Ruby r : rs) if (r.start < h.end && r.end > h.start) { covered = true; break; }
+            if (!covered) out.add(h);
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- 注音不把歌名往下推
+
+    /**
+     * 标了注音的一行会变高，歌名和下面的歌手都会往下挪。
+     * 把控件往上提同样的高度（负的上边距），歌名位置不变，注音占用上方的空白；上级容器不裁剪，注音不被切掉。
+     */
+    private static void lift(TextView tv, boolean on) {
+        android.view.ViewGroup.LayoutParams lp0 = tv.getLayoutParams();
+        if (!(lp0 instanceof android.view.ViewGroup.MarginLayoutParams)) return;
+        android.view.ViewGroup.MarginLayoutParams lp = (android.view.ViewGroup.MarginLayoutParams) lp0;
+        Object tag = tv.getTag(TAG_BASE);
+        int base = tag instanceof Integer ? (Integer) tag : lp.topMargin;
+        if (!(tag instanceof Integer)) tv.setTag(TAG_BASE, base);
+        int extra = 0;
+        if (on) {
+            CharSequence t = tv.getText();
+            Ruby[] rs = t instanceof Spanned ? ((Spanned) t).getSpans(0, t.length(), Ruby.class) : new Ruby[0];
+            if (rs.length > 0) extra = rs[0].extra(tv.getPaint(), tv.getIncludeFontPadding());
+        }
+        if (lp.topMargin == base - extra) return;
+        lp.topMargin = base - extra;
+        tv.setLayoutParams(lp);
+        if (extra > 0) {
+            android.view.ViewParent p = tv.getParent();
+            for (int up = 0; up < 2 && p instanceof android.view.ViewGroup; up++, p = p.getParent()) {
+                ((android.view.ViewGroup) p).setClipChildren(false);
+                ((android.view.ViewGroup) p).setClipToPadding(false);
+            }
+        }
+    }
+
+    /** 记原来上边距用的 tag key（应用自己的 id 不会用到这个值） */
+    private static final int TAG_BASE = 0x7e5a1701;
 
     /** 汉字上方画假名：这一段的宽度取汉字和假名里较宽的，行高加上假名的高度 */
     static final class Ruby extends ReplacementSpan {
@@ -241,6 +440,15 @@ final class PlayerTitle {
         private float rubyBaseline(Paint p) {
             p.getTextBounds("国", 0, 1, box);
             return box.top - p.getTextSize() * 0.06f - small.descent();
+        }
+
+        /** 注音让行顶往上多出来的高度 */
+        int extra(Paint p, boolean fontPadding) {
+            prep(p);
+            Paint.FontMetricsInt fm = p.getFontMetricsInt();
+            int need = (int) Math.floor(rubyBaseline(p) + small.ascent());
+            int top = fontPadding ? fm.top : fm.ascent;
+            return Math.max(0, top - need);
         }
 
         @Override

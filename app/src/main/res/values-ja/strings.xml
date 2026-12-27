@@ -215,4 +215,10 @@
     <string name="group_chorus">サビ</string>
     <string name="pref_title_ruby">プレーヤーの曲名にふりがなを付ける</string>
     <string name="pref_title_ruby_summary">カバー画面と歌詞画面の日本語の曲名とアーティスト名の上に読みを表示します。「日本語歌詞のふりがな」をオンにする必要があり、QQ音楽 の再起動後に反映されます</string>
+    <string name="group_title">曲名とアーティスト</string>
+    <string name="pref_title_notes">括弧内の翻訳</string>
+    <string name="pref_title_notes_summary">再生画面の曲名とアーティストの後ろにある括弧内の中国語訳や説明です（「記憶の旅 (记忆之旅)」など）。小さく表示または非表示にすると、「初音未来 (初音ミク)」は「初音ミク」だけを表示します。QQ音楽 の再起動後に反映されます</string>
+    <string name="title_notes_show">そのまま表示</string>
+    <string name="title_notes_small">小さく表示</string>
+    <string name="title_notes_hide">非表示</string>
 </resources>

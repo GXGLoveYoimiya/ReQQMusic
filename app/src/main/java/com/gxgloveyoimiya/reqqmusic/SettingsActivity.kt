@@ -167,6 +167,8 @@ class SettingsActivity : LocalizedActivity() {
         const val KEY_FURIGANA = "furigana"
         const val KEY_RUBY_FIX = "ruby_fix"
         const val KEY_TITLE_RUBY = "player_title_ruby"
+        /** 播放页歌名、歌手括号里的中文翻译和说明：0 照常显示，1 小字显示，2 隐藏 */
+        const val KEY_TITLE_NOTES = "player_title_notes"
         const val KEY_MATCH_GUARD = "match_guard"
         const val KEY_MATCH_MANUAL = "match_manual"
         const val KEY_MATCH_ALL = "match_all"
@@ -683,8 +685,14 @@ private fun FeatureGroupPage(index: Int, prefs: SharedPreferences, enabledCount:
                                 R.string.pref_furigana, R.string.pref_furigana_summary, onChange)
                             PrefSwitch(prefs, SettingsActivity.KEY_RUBY_FIX, false, MiuixIcons.Regular.Edit,
                                 R.string.pref_ruby_fix, R.string.pref_ruby_fix_summary, onChange)
+                        }
+                    }
+                    item {
+                        SmallTitle(stringResource(R.string.group_title))
+                        Group {
                             PrefSwitch(prefs, SettingsActivity.KEY_TITLE_RUBY, false, MiuixIcons.Regular.Music,
                                 R.string.pref_title_ruby, R.string.pref_title_ruby_summary, onChange)
+                            TitleNotesPref(prefs)
                         }
                     }
                     item {
@@ -1138,6 +1146,28 @@ private fun ChorusPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
  * 0 QQ音乐 原生 → guard=false module=false；1 QQ音乐 匹配 + 防错 → guard=true；
  * 2 由模块匹配 → module=true（guard 也开着：“还原”后不再自动匹配等修复要用到）。选 2 时下面接 AI 判断。
  */
+@Composable
+private fun TitleNotesPref(prefs: SharedPreferences) {
+    var mode by remember { mutableIntStateOf(prefs.getInt(SettingsActivity.KEY_TITLE_NOTES, 0).coerceIn(0, 2)) }
+    val names = listOf(
+        stringResource(R.string.title_notes_show),
+        stringResource(R.string.title_notes_small),
+        stringResource(R.string.title_notes_hide),
+    )
+    OverlayDropdownPreference(
+        title = stringResource(R.string.pref_title_notes),
+        summary = names[mode] + "\n" + stringResource(R.string.pref_title_notes_summary),
+        startAction = { RowIcon(MiuixIcons.Regular.Translate) },
+        items = names,
+        selectedIndex = mode,
+        showValue = false,
+        onSelectedIndexChange = { i ->
+            mode = i
+            prefs.edit().putInt(SettingsActivity.KEY_TITLE_NOTES, i).commit()
+        },
+    )
+}
+
 @Composable
 private fun MatchModePrefs(prefs: SharedPreferences, onChange: () -> Unit) {
     fun current() = when {
