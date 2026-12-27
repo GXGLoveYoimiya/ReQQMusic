@@ -56,10 +56,11 @@ final class PlayerTitle {
     /** 播放页歌名注音在这个进程里开着 */
     static volatile boolean active;
 
-    static void init() {
+    static void init(ClassLoader cl) {
         if (!font && !ruby && notes == 0) return;
         active = ruby;
         if (ruby) hookLongPress();
+        hookSongLanguage(cl);
         XposedHelpers.findAndHookMethod(TextView.class, "setTypeface", Typeface.class, new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam p) {
@@ -87,6 +88,7 @@ final class PlayerTitle {
                     int k = kind(tv);
                     if (k == 0) return;
                     CharSequence in = (CharSequence) p.args[0];
+                    boolean ja = in != null && ofJapaneseSong(in.toString(), k == 1 || k < 0 && idKind(tv) == 1);
                     // 还没放进容器（切歌时 QQ 先给新的一页设文字）：按 id 先处理好，免得先露出原字体再闪一下；
                     // 原来的文字记下，放进容器后发现不是播放页再还原
                     if (k < 0) {
@@ -104,7 +106,7 @@ final class PlayerTitle {
                     }
                     if (font) {
                         refont(tv, (CharSequence) p.args[0]);
-                        if (k <= 2) p.args[0] = byLang((CharSequence) p.args[0], orig.get(tv), k == 1 ? baseSize(tv) : 0);
+                        if (k <= 2) p.args[0] = byLang((CharSequence) p.args[0], orig.get(tv), k == 1 ? baseSize(tv) : 0, ja);
                     }
                 } catch (Throwable e) {
                     Log.w(Hook.TAG, "播放页歌名: " + e);
@@ -157,6 +159,45 @@ final class PlayerTitle {
             }
         });
         Log.i(Hook.TAG, "播放页歌名：已挂钩（字体 " + font + "，注音 " + ruby + "）");
+    }
+
+    /** 歌名（括号前）、歌手文字 → 是不是日语歌：QQ音乐 歌曲信息里的语种。显示之前就知道，不用等歌词 */
+    private static final Map<String, Boolean> songJa = Collections.synchronizedMap(new java.util.LinkedHashMap<String, Boolean>(256, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Boolean> e) { return size() > 4000; }
+    });
+
+    /** 界面显示歌名、歌手前都要先从 SongInfo 取文字：取的时候顺便记下这首歌的语种 */
+    private static void hookSongLanguage(ClassLoader cl) {
+        try {
+            Class<?> song = XposedHelpers.findClass(Songs.SONG, cl);
+            final java.lang.reflect.Method lang = song.getDeclaredMethod(Q.LANGUAGE);
+            if (lang.getReturnType() != int.class) return;
+            XC_MethodHook h = new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam p) {
+                    if (!(p.getResult() instanceof String)) return;
+                    String s = (String) p.getResult();
+                    if (!Kana.hasKanji(s)) return; // 只有汉字才分不清是哪国的
+                    try {
+                        boolean ja = (Integer) lang.invoke(p.thisObject) == 3;
+                        songJa.put(p.method.getName().equals(Q.NAME) ? main(s) : s, ja);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            };
+            XposedHelpers.findAndHookMethod(song, Q.NAME, h);
+            XposedHelpers.findAndHookMethod(song, Q.SINGER, h);
+            Log.i(Hook.TAG, "播放页歌名：按歌曲语种选字体");
+        } catch (Throwable e) {
+            Log.w(Hook.TAG, "播放页歌名：取不到歌曲语种 " + e);
+        }
+    }
+
+    /** 这段歌名、歌手属于日文歌（QQ音乐 给的语种，或者歌词已经加载过） */
+    private static boolean ofJapaneseSong(String raw, boolean title) {
+        String k = title ? main(raw) : raw;
+        return Boolean.TRUE.equals(songJa.get(k)) || title && Fonts.langOfTitle(k) == Fonts.JA;
     }
 
     /** 只按 id 看是哪一种（不看容器）：1 歌名 / 2 歌手 / 3 制作团队 / 0 都不是。先调用过 kind() */
@@ -243,7 +284,10 @@ final class PlayerTitle {
     static CharSequence byLang(CharSequence cs, Typeface base) { return byLang(cs, base, -1); }
 
     /** height：-1 不管行高，0 按当时的字号，其余按这个字号 */
-    static CharSequence byLang(CharSequence cs, Typeface base, float height) {
+    static CharSequence byLang(CharSequence cs, Typeface base, float height) { return byLang(cs, base, height, false); }
+
+    /** ja：属于日文歌，纯汉字的段（線香花火，光看字像繁体）只要不含中文才有的字就用日文字体 */
+    static CharSequence byLang(CharSequence cs, Typeface base, float height, boolean ja) {
         if (cs == null || cs.length() == 0) return cs;
         List<int[]> rs = Fonts.runs(cs);
         android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(cs);
@@ -253,7 +297,9 @@ final class PlayerTitle {
         int w = base == null ? 400 : base.getWeight();
         boolean it = base != null && base.isItalic();
         for (int[] r : rs) {
-            Typeface t = Fonts.lyricTypeface(r[2], w, it);
+            int l = r[2];
+            if (ja && (l == Fonts.HANS || l == Fonts.HANT) && !Kana.hasChineseOnly(cs.subSequence(r[0], r[1]).toString())) l = Fonts.JA;
+            Typeface t = Fonts.lyricTypeface(l, w, it);
             if (t != null) b.setSpan(new LangFont(t), r[0], r[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return b;
@@ -351,6 +397,7 @@ final class PlayerTitle {
         if (main.isEmpty() || Kana.hasChineseOnly(main)) return false;
         int l = Fonts.langOfTitle(main);
         if (l >= 0) return l == Fonts.JA;
+        if (Boolean.TRUE.equals(songJa.get(main(text)))) return true;
         if (Fonts.inJapaneseSong(main)) return true;
         // 歌词还没加载好：写法只能是日文的（百花繚乱），或以前确认过、标过读音的（群青），直接标，免得过一会儿才冒出来
         return Fonts.mainLang(main) == Fonts.JA || SongCache.title("T:" + text) != null;
@@ -579,6 +626,8 @@ final class PlayerTitle {
     static String main(String text) {
         int cut = text.length();
         for (int k = 0; k < text.length(); k++) if ("(（[【".indexOf(text.charAt(k)) >= 0) { cut = k; break; }
+        java.util.regex.Matcher f = FEAT.matcher(text);
+        if (f.find() && f.start() > 0 && f.start() < cut) cut = f.start();
         String m = text.substring(0, cut).trim();
         return m.isEmpty() ? text : m;
     }
@@ -601,6 +650,8 @@ final class PlayerTitle {
 
     /** 歌名末尾用横线夹着的标注：ReawakeR -English TV Size- */
     private static final java.util.regex.Pattern DASH_NOTE = java.util.regex.Pattern.compile("^(.*\\S)\\s+[-－–]\\s*([^-－–]+?)\\s*[-－–]\\s*$");
+    /** 歌名后面没加括号的 feat.：線香花火 feat. 幾田りら */
+    private static final java.util.regex.Pattern FEAT = java.util.regex.Pattern.compile("\\s+(?i:feat\\.|ft\\.|featuring)\\s*(?=\\S)");
     /** 歌名末尾“ - 版本”：No title - Seaside Remix、xxx - TV Size（横线后面要像版本说明，免得把正常歌名拆开） */
     private static final java.util.regex.Pattern DASH_VER = java.util.regex.Pattern.compile(
             "^(.*\\S)\\s+[-－–]\\s+(.*\\b(?i:remix|mix|ver|version|edit|size|live|instrumental|inst|remaster(?:ed)?|acoustic|arrange|off vocal|piano|cover|short|full|bonus track)\\b[^-－–]*)$");
@@ -617,7 +668,7 @@ final class PlayerTitle {
         java.util.regex.Matcher dash = title && notes != 0 ? DASH_NOTE.matcher(text) : null;
         boolean hasDash = dash != null && dash.matches();
         if (!hasDash && title && notes != 0) { dash = DASH_VER.matcher(text); hasDash = dash.matches(); }
-        if (!bracket && !hasDash) return null;
+        if (!bracket && !hasDash && !(title && notes != 0 && FEAT.matcher(text).find())) return null;
         String tail = null;
         if (hasDash) { tail = dash.group(2).trim(); text = dash.group(1); }
         android.text.SpannableStringBuilder out = new android.text.SpannableStringBuilder();
@@ -670,6 +721,14 @@ final class PlayerTitle {
                 changed = true;
             }
             i = close + 1;
+        }
+        if (title && notes != 0) { // 没加括号的 feat. 也挪到下面
+            java.util.regex.Matcher f = FEAT.matcher(out.toString());
+            if (f.find() && f.start() > 0) {
+                under.add(out.subSequence(f.start(), out.length()).toString().trim());
+                out.delete(f.start(), out.length());
+                changed = true;
+            }
         }
         if (tail != null && !tail.isEmpty()) under.add(tail);
         if (!changed) return null;

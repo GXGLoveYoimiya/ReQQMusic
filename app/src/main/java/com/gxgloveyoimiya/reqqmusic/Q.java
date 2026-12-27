@@ -14,6 +14,8 @@ final class Q {
 
     // SongInfo
     static final String NAME = "s3", SINGER = "h4", IS_LOCAL = "w6", IS_MATCHED = "m6", SET_DURATION = "Y7", SET_MATCH_STATE = "R8";
+    /** SongInfo 的语种（列 language）：3 = 日语 */
+    static final String LANGUAGE = "N2";
     // BasicSongPro（SongInfo.b()）的两个 int setter：音质（字段 d0，列 quality）、码率（字段 Z，列 file_bitrate）。
     // B4 是付费类型（A0），不要弄混
     static final String PRO_SET_H = "C4", PRO_SET_D = "p3";

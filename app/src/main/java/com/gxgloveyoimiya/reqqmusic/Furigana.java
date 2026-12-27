@@ -160,6 +160,31 @@ public final class Furigana {
         return out;
     }
 
+    /** 四个字以上的汉字词拆成两个词，读音各标各的（線香花火 → 線香 せんこう、花火 はなび）；拆不开原样返回 */
+    static List<Ruby> splitWords(String line, Ruby r) {
+        List<Ruby> out = new ArrayList<>();
+        String w = line.substring(r.start, r.end);
+        try {
+            if (w.length() >= 4 && allKanji(w)) for (int d = 0; d <= w.length() / 2; d++) for (int cut : new int[]{w.length() / 2 + d, w.length() / 2 - d}) {
+                if (cut < 2 || w.length() - cut < 2) continue;
+                for (String a : wordReadings(trie(), dict(), w.substring(0, cut), 6)) {
+                    if (!r.reading.startsWith(a) || a.length() >= r.reading.length()) continue;
+                    String rest = r.reading.substring(a.length());
+                    for (String b : wordReadings(trie(), dict(), w.substring(cut), 6)) {
+                        int k = b.isEmpty() ? -1 : DAKU_FROM.indexOf(b.charAt(0));
+                        if (!rest.equals(b) && !(k >= 0 && rest.equals(DAKU_TO.charAt(k) + b.substring(1)))) continue;
+                        out.add(new Ruby(r.start, r.start + cut, a));
+                        out.add(new Ruby(r.start + cut, r.end, rest));
+                        return out;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        out.add(r);
+        return out;
+    }
+
     /**
      * 从和罗马音对上的歌词里记下每个词唱的读音（泡沫 → うたかた、宇宙 → そら）。同一个词有几种唱法的不要；
      * 单个汉字读法太活，只收前后都不挨着汉字和送假名的。
@@ -207,13 +232,16 @@ public final class Furigana {
             String rd = sung.get(w);
             int first = -1;
             boolean inside = true;
+            StringBuilder cur = new StringBuilder(); // 现在标的读音
             for (int i = 0; i < out.size(); i++) {
                 Ruby r = out.get(i);
                 if (r.end <= a || r.start >= b) continue;
                 if (first < 0) first = i;
                 if (r.start < a || r.end > b) inside = false;
+                cur.append(r.reading);
             }
             if (first < 0) continue;
+            if (inside && cur.toString().equals(rd)) continue; // 读音本来就一样：保持分词
             if (inside) { // 正好是一个或几个词：整个换掉
                 final int fa = a, fb = b;
                 out.removeIf(r -> r.start >= fa && r.end <= fb);

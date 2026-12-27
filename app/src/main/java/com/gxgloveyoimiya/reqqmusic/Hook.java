@@ -165,7 +165,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         PlayerTitle.font = Fonts.lyricOn;
         PlayerTitle.ruby = furigana && pref(SettingsActivity.KEY_TITLE_RUBY);
         PlayerTitle.notes = prefInt(SettingsActivity.KEY_TITLE_NOTES, 0);
-        try { PlayerTitle.init(); } catch (Throwable t) { Log.w(TAG, "播放页歌名: " + t); }
+        try { PlayerTitle.init(cl); } catch (Throwable t) { Log.w(TAG, "播放页歌名: " + t); }
         if (!furigana) { Log.i(TAG, "振假名已关闭"); return; }
         if (!skip("load")) hookLoad(cl);
         if (!skip("wrap")) WordWrap.init(cl);
@@ -734,7 +734,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             if (Kana.hasKanji(seg) && !Kana.hasChineseOnly(seg)) {
                 // 带假名，或纯汉字但没有日文里不存在的字（整首已判定为日文歌）：当作日文
                 for (Furigana.Ruby r : Furigana.annotate(seg, null, true))
-                    out.add(new Furigana.Ruby(r.start + segStart, r.end + segStart, r.reading));
+                    for (Furigana.Ruby x : Furigana.splitWords(seg, r)) out.add(new Furigana.Ruby(x.start + segStart, x.end + segStart, x.reading));
             }
             segStart = k + 1;
         }
