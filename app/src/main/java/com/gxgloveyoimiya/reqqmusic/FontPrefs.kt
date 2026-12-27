@@ -313,8 +313,9 @@ internal fun FontPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
     }
 
     // ---- 预览：用现在选的字体显示各语言的示例
-    FontCard {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+    @Composable
+    fun PreviewRows() {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)) {
             Text(stringResource(R.string.font_preview), fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             val cur = lyricSpecs()
             for (i in 1 until Fonts.LANGS) {
@@ -330,6 +331,19 @@ internal fun FontPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
         }
     }
 
+    // ---- 歌词
+    SmallTitle(stringResource(R.string.font_group_lyric))
+    FontCard {
+        SwitchPreference(
+            title = stringResource(R.string.pref_font_lyric),
+            summary = stringResource(R.string.pref_font_lyric_summary),
+            startAction = { RowIcon(MiuixIcons.Regular.Music) },
+            checked = lyricOn,
+            onCheckedChange = { v -> lyricOn = v; prefs.edit().putBoolean(SettingsActivity.KEY_FONT_LYRIC, v).commit(); onChange() },
+        )
+        if (lyricOn) PreviewRows()
+    }
+    if (lyricOn) {
     // ---- 预设：一键套用一整套歌词字体
     SmallTitle(stringResource(R.string.font_group_presets))
     FontCard {
@@ -361,17 +375,10 @@ internal fun FontPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
         }
     }
 
-    // ---- 歌词
-    SmallTitle(stringResource(R.string.font_group_lyric))
+    // ---- 按语言指定
+    SmallTitle(stringResource(R.string.font_group_langs))
     FontCard {
-        SwitchPreference(
-            title = stringResource(R.string.pref_font_lyric),
-            summary = stringResource(R.string.pref_font_lyric_summary),
-            startAction = { RowIcon(MiuixIcons.Regular.Music) },
-            checked = lyricOn,
-            onCheckedChange = { v -> lyricOn = v; prefs.edit().putBoolean(SettingsActivity.KEY_FONT_LYRIC, v).commit(); onChange() },
-        )
-        if (lyricOn) for (i in 0 until Fonts.LANGS) {
+        for (i in 0 until Fonts.LANGS) {
             val key = SettingsActivity.KEY_FONT_LYRIC_LANG[i]
             val empty = if (i == 0) R.string.font_system_default else R.string.font_same_as_default
             ArrowPreference(
@@ -380,6 +387,7 @@ internal fun FontPrefs(prefs: SharedPreferences, onChange: () -> Unit) {
                 onClick = { picking = Triple(key, empty, if (i == 0) -1 else i) },
             )
         }
+    }
     }
 
     // ---- 播放控件

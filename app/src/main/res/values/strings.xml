@@ -241,4 +241,5 @@
     <string name="font_lang_default_long">Default (languages without their own font)</string>
     <string name="font_pick_supported">Fonts that support %1$s</string>
     <string name="font_pick_other">Other fonts</string>
+    <string name="font_group_langs">By language</string>
 </resources>
