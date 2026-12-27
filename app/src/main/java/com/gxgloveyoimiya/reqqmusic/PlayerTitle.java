@@ -100,7 +100,7 @@ final class PlayerTitle {
                     }
                     if (font) {
                         refont(tv, (CharSequence) p.args[0]);
-                        if (k <= 2) p.args[0] = byLang((CharSequence) p.args[0], orig.get(tv), true);
+                        if (k <= 2) p.args[0] = byLang((CharSequence) p.args[0], orig.get(tv), k == 1 ? baseSize(tv) : 0);
                     }
                 } catch (Throwable e) {
                     Log.w(Hook.TAG, "播放页歌名: " + e);
@@ -217,12 +217,16 @@ final class PlayerTitle {
         final Typeface base;
         private final Paint q = new Paint();
 
-        SameHeight(Typeface base) { this.base = base; }
+        /** 固定按这个字号算（缩小字号后行高不变）；0 = 按当时的字号 */
+        final float size;
+
+        SameHeight(Typeface base) { this(base, 0); }
+        SameHeight(Typeface base, float size) { this.base = base; this.size = size; }
 
         @Override
         public void chooseHeight(CharSequence text, int start, int end, int spanstartv, int lineHeight, Paint.FontMetricsInt fm, android.text.TextPaint paint) {
             q.setTypeface(base != null ? base : Typeface.DEFAULT);
-            q.setTextSize(paint.getTextSize());
+            q.setTextSize(size > 0 ? size : paint.getTextSize());
             Paint.FontMetricsInt o = q.getFontMetricsInt();
             fm.ascent = o.ascent; fm.descent = o.descent; fm.top = o.top; fm.bottom = o.bottom;
         }
@@ -232,15 +236,16 @@ final class PlayerTitle {
     }
 
     /** 每段文字用它自己语言的字体（中文用中文字体，日文用日文字体，混在一起的分段各用各的）；sameHeight：行高保持原字体的 */
-    static CharSequence byLang(CharSequence cs, Typeface base) { return byLang(cs, base, false); }
+    static CharSequence byLang(CharSequence cs, Typeface base) { return byLang(cs, base, -1); }
 
-    static CharSequence byLang(CharSequence cs, Typeface base, boolean sameHeight) {
+    /** height：-1 不管行高，0 按当时的字号，其余按这个字号 */
+    static CharSequence byLang(CharSequence cs, Typeface base, float height) {
         if (cs == null || cs.length() == 0) return cs;
         List<int[]> rs = Fonts.runs(cs);
         android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(cs);
         for (LangFont f : b.getSpans(0, b.length(), LangFont.class)) b.removeSpan(f);
         for (SameHeight f : b.getSpans(0, b.length(), SameHeight.class)) b.removeSpan(f);
-        if (sameHeight) b.setSpan(new SameHeight(base), 0, b.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
+        if (height >= 0) b.setSpan(new SameHeight(base, height), 0, b.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
         int w = base == null ? 400 : base.getWeight();
         boolean it = base != null && base.isItalic();
         for (int[] r : rs) {
@@ -342,11 +347,35 @@ final class PlayerTitle {
         for (Furigana.Ruby r : rs) {
             if (r.start < 0 || r.end > text.length() || r.start >= r.end) continue;
             if (ss.getSpans(r.start, r.end, Ruby.class).length > 0) continue;
+            oneFont(ss, r.start, r.end);
             ss.setSpan(new Ruby(r.reading, scale), r.start, r.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         own.set(Boolean.TRUE);
         try { tv.setText(ss); } finally { own.remove(); }
+        if (Boolean.TRUE.equals(titles.get(tv))) fit(tv); // 注音比汉字宽时整行会变宽
         lift(tv, true);
+    }
+
+    /** 一个注音只能盖在同一种字体的文字上（31世：数字和汉字分属两段时会各画一遍读音）：范围里有字体分界的，整段改用日文字体 */
+    private static void oneFont(SpannableString ss, int start, int end) {
+        boolean split = false;
+        LangFont[] fs = ss.getSpans(start, end, LangFont.class);
+        for (LangFont f : fs) {
+            int a = ss.getSpanStart(f), b = ss.getSpanEnd(f);
+            if (a > start && a < end || b > start && b < end) split = true;
+        }
+        if (!split) return;
+        int w = 400;
+        for (LangFont f : fs) {
+            int a = ss.getSpanStart(f), b = ss.getSpanEnd(f);
+            Typeface t = f.getTypeface();
+            if (t != null) w = t.getWeight();
+            ss.removeSpan(f);
+            if (a < start) ss.setSpan(new LangFont(t), a, start, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (b > end) ss.setSpan(new LangFont(t), end, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        Typeface ja = Fonts.lyricTypeface(Fonts.JA, w, false);
+        if (ja != null) ss.setSpan(new LangFont(ja), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     private static CharSequence strip(CharSequence cs) {
@@ -758,6 +787,7 @@ final class PlayerTitle {
             if (t instanceof Spanned && ((Spanned) t).getSpans(0, t.length(), SameHeight.class).length > 0) {
                 Typeface o = orig.get(tv);
                 m.setTypeface(o != null ? o : Typeface.DEFAULT);
+                m.setTextSize(baseSize(tv));
             }
             for (Ruby r : rs) need = Math.max(need, r.above(tv.getPaint(), m, tv.getIncludeFontPadding(), tv.getTotalPaddingTop()));
         }
@@ -818,47 +848,49 @@ final class PlayerTitle {
 
     /** 原字号（缩小长歌名前）的 tag key */
     private static final int TAG_SIZE = 0x7e5a1706;
-    /** 已加过“宽度变了重新缩放”监听的 tag key */
+    /** 正在等排版结果的监听（OnPreDrawListener）的 tag key */
     private static final int TAG_FIT = 0x7e5a1707;
     /** 长歌名最多缩到原字号的多少 */
     private static final float MIN_SCALE = 0.75f;
 
+    /** QQ音乐 给歌名设的字号（我们缩小之前的） */
+    private static float baseSize(TextView tv) {
+        Object o = tv.getTag(TAG_SIZE);
+        return o instanceof Float ? (Float) o : tv.getTextSize();
+    }
+
     /**
      * 长歌名：先缩小字号直到放得下（最小到原来的 3/4），还放不下就末尾省略，不来回滚动。
-     * 控件的高度和文字的竖直中心保持不变，下面的歌手、歌词不会跟着移动。
+     * 歌名控件的宽度跟着文字走，换歌的那一刻还是上一首的宽度：先按原字号排一次版，画出来之前再看放不放得下，
+     * 放不下就缩小、重排，这一帧不画，所以看不到字号变化。行高始终按原字号算（SameHeight），下面的歌手不动。
      */
     private static void fit(TextView tv) {
-        if (tv.getTag(TAG_FIT) == null) {
-            tv.setTag(TAG_FIT, Boolean.TRUE);
-            tv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (r - l != or - ol) v.post(() -> fit((TextView) v)); });
-        }
-        int avail = tv.getWidth() - tv.getTotalPaddingLeft() - tv.getTotalPaddingRight();
-        if (avail <= 0) { tv.post(() -> { if (tv.getWidth() > 0) fit(tv); }); return; }
-        Object tag = tv.getTag(TAG_SIZE);
-        float[] o; // {原字号, 原高度, 原 gravity}
-        if (tag instanceof float[]) o = (float[]) tag;
-        else { o = new float[]{tv.getTextSize(), 0, tv.getGravity()}; tv.setTag(TAG_SIZE, o); }
-        android.text.TextPaint tp = new android.text.TextPaint(tv.getPaint());
-        tp.setTextSize(o[0]);
-        CharSequence t = tv.getText();
-        float need = t == null ? 0 : android.text.Layout.getDesiredWidth(t, tp);
-        float size = need <= avail ? o[0] : Math.max(o[0] * MIN_SCALE, o[0] * avail / need * 0.99f);
-        boolean shrunk = size < o[0];
-        if (shrunk && o[1] == 0) o[1] = tv.getHeight();
-        if (Math.abs(tv.getTextSize() - size) > 0.5f) tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size);
-        if (shrunk) {
-            if (o[1] > 0 && tv.getMinHeight() != (int) o[1]) tv.setMinHeight((int) o[1]);
-            int g = ((int) o[2] & ~android.view.Gravity.VERTICAL_GRAVITY_MASK) | android.view.Gravity.CENTER_VERTICAL;
-            if (tv.getGravity() != g) tv.setGravity(g);
-        } else if (o[1] > 0) {
-            tv.setMinHeight(0);
-            tv.setGravity((int) o[2]);
-            o[1] = 0;
-        }
-        // 缩到下限还放不下：末尾省略号，不滚动
-        boolean tooLong = need * size / o[0] > avail + 1;
-        android.text.TextUtils.TruncateAt want = tooLong ? android.text.TextUtils.TruncateAt.END : tv.getEllipsize();
-        if (tooLong && tv.getEllipsize() != want) tv.setEllipsize(want);
+        float base = baseSize(tv);
+        tv.setTag(TAG_SIZE, base);
+        if (tv.getTextSize() != base) tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, base);
+        if (tv.getEllipsize() != android.text.TextUtils.TruncateAt.END) tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        if (tv.getTag(TAG_FIT) != null) return; // 已经在等了
+        android.view.ViewTreeObserver.OnPreDrawListener l = new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                if (tv.isLayoutRequested() || tv.getWidth() <= 0) return true; // 还没排好版
+                tv.getViewTreeObserver().removeOnPreDrawListener(this);
+                tv.setTag(TAG_FIT, null);
+                try {
+                    float b = baseSize(tv);
+                    int avail = tv.getWidth() - tv.getTotalPaddingLeft() - tv.getTotalPaddingRight();
+                    float need = android.text.Layout.getDesiredWidth(tv.getText(), tv.getPaint());
+                    if (avail <= 0 || need <= avail + 1 || tv.getTextSize() != b) return true;
+                    tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Math.max(b * MIN_SCALE, b * avail / need * 0.99f));
+                    return false;
+                } catch (Throwable e) {
+                    Log.w(Hook.TAG, "播放页歌名缩放: " + e);
+                    return true;
+                }
+            }
+        };
+        tv.setTag(TAG_FIT, l);
+        tv.getViewTreeObserver().addOnPreDrawListener(l);
     }
 
     /** 我们加的透明阴影（放宽绘制范围用）的 tag key */
