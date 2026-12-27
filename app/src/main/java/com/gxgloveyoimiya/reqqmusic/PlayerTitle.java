@@ -347,7 +347,8 @@ final class PlayerTitle {
         for (Furigana.Ruby r : rs) {
             if (r.start < 0 || r.end > text.length() || r.start >= r.end) continue;
             if (ss.getSpans(r.start, r.end, Ruby.class).length > 0) continue;
-            oneFont(ss, r.start, r.end);
+            int[] ja = Fonts.markJa(text, r.start, r.end);
+            jaFont(ss, ja[0], ja[1]);
             ss.setSpan(new Ruby(r.reading, scale), r.start, r.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         own.set(Boolean.TRUE);
@@ -356,26 +357,22 @@ final class PlayerTitle {
         lift(tv, true);
     }
 
-    /** 一个注音只能盖在同一种字体的文字上（31世：数字和汉字分属两段时会各画一遍读音）：范围里有字体分界的，整段改用日文字体 */
-    private static void oneFont(SpannableString ss, int start, int end) {
-        boolean split = false;
+    /** 标了日文注音的一段用日文字体（光看字会当成中文的 群青；数字和汉字分属两段的 31世 也得合成一段，否则读音会各画一遍） */
+    private static void jaFont(SpannableString ss, int start, int end) {
         LangFont[] fs = ss.getSpans(start, end, LangFont.class);
-        for (LangFont f : fs) {
-            int a = ss.getSpanStart(f), b = ss.getSpanEnd(f);
-            if (a > start && a < end || b > start && b < end) split = true;
-        }
-        if (!split) return;
-        int w = 400;
+        if (fs.length == 0) return; // 没换字体
+        Typeface f0 = fs[0].getTypeface();
+        int w = f0 != null ? f0.getWeight() : 400;
+        Typeface ja = Fonts.lyricTypeface(Fonts.JA, w, false);
+        if (ja == null || fs.length == 1 && f0 == ja) return; // 已经是了
         for (LangFont f : fs) {
             int a = ss.getSpanStart(f), b = ss.getSpanEnd(f);
             Typeface t = f.getTypeface();
-            if (t != null) w = t.getWeight();
             ss.removeSpan(f);
             if (a < start) ss.setSpan(new LangFont(t), a, start, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             if (b > end) ss.setSpan(new LangFont(t), end, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
-        Typeface ja = Fonts.lyricTypeface(Fonts.JA, w, false);
-        if (ja != null) ss.setSpan(new LangFont(ja), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ss.setSpan(new LangFont(ja), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     private static CharSequence strip(CharSequence cs) {

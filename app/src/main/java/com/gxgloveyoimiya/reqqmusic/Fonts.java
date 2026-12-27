@@ -213,7 +213,10 @@ final class Fonts {
             if (Character.isIdeographic(c) || Character.isHighSurrogate(c)) kanji = true;
         }
         if (!kanji) return DEFAULT;
+        if (knownJa.contains(w.toString())) return JA;
         java.nio.charset.CharsetEncoder[] e = ENC.get();
+        // 整个词日文都写得出来，简体、繁体却都写不全（百花繚乱：繚 不是简体，乱 不是繁体）＝日文
+        if (e[0] != null && e[1] != null && e[2] != null && e[2].canEncode(w) && !e[0].canEncode(w) && !e[1].canEncode(w)) return JA;
         if (e[0] != null && e[1] != null && e[2] != null)
             for (int i = 0; i < w.length(); i++) {
                 char c = w.charAt(i);
@@ -249,6 +252,23 @@ final class Fonts {
         }
         if (!out.isEmpty()) out.get(out.size() - 1)[1] = n;
         return out;
+    }
+
+    /** 已经标过日文注音的纯汉字词（群青、怪物：光看字分不出中文日文）：之后都按日文选字体 */
+    private static final java.util.Set<String> knownJa = Collections.newSetFromMap(Collections.synchronizedMap(new LinkedHashMap<String, Boolean>() {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Boolean> e) { return size() > 500; }
+    }));
+
+    /** 这个范围标了日文注音：把它所在的整段汉字记为日文，返回这一段的 {起点, 终点} */
+    static int[] markJa(CharSequence s, int start, int end) {
+        int a = -1, b = -1;
+        for (int i = start; i < end && a < 0; i++) if (script(s.charAt(i)) == 1) a = i;
+        if (a < 0) return new int[]{start, end};
+        b = a;
+        while (a > 0 && script(s.charAt(a - 1)) == 1) a--;
+        while (b < s.length() && script(s.charAt(b)) == 1) b++;
+        knownJa.add(s.subSequence(a, b).toString());
+        return new int[]{Math.min(a, start), Math.max(b, end)};
     }
 
     /** 文字的主要语言：第一段汉字假名或韩文的语言；没有就看拉丁字母 */
@@ -816,14 +836,14 @@ final class Fonts {
         t.start();
     }
 
-    /** 给播放卡片上的一个文字控件换字体；qq 为 false 时换回原来的字体。只在主线程调用 */
-    static void applyCtrl(TextView tv, boolean qq) {
+    /** 给播放卡片上的一个文字控件换字体；qq 为 false 时换回原来的字体；ja：这行字带日文注音。只在主线程调用 */
+    static void applyCtrl(TextView tv, boolean qq, boolean ja) {
         if (tv == null) return;
         Typeface cur = tv.getTypeface();
         // 系统界面自己改过字体（不是我们上次设的）：以它为新的原字体
         if (!viewOrig.containsKey(tv) || cur != viewSet.get(tv)) viewOrig.put(tv, cur);
         Typeface orig = viewOrig.get(tv);
-        Typeface want = qq && ctrlOn ? ctrlTypeface(mainLang(String.valueOf(tv.getText())), orig) : null;
+        Typeface want = qq && ctrlOn ? ctrlTypeface(ja ? JA : mainLang(String.valueOf(tv.getText())), orig) : null;
         if (want == null) want = orig;
         viewSet.put(tv, want);
         if (cur != want) tv.setTypeface(want);

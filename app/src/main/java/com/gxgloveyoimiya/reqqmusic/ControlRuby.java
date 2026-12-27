@@ -1532,8 +1532,8 @@ final class ControlRuby {
                         remember(ar);
                         // 字体先换好：后面缩字号、注音、动画都按换过的字体量
                         if (fontUi) {
-                            Fonts.applyCtrl(tv, true);
-                            Fonts.applyCtrl(ar, true);
+                            Fonts.applyCtrl(tv, true, mm != null && mm.containsKey(KEY) && sameText(tv, mm.getString(MediaMetadata.METADATA_KEY_TITLE)));
+                            Fonts.applyCtrl(ar, true, false);
                         }
                         // QQ音乐 正在把歌词显示在歌名一栏（下面一行是“歌名 · 歌手”）
                         boolean lyric = mm != null && mm.containsKey(KEY_SONG_LEN);
@@ -1588,7 +1588,7 @@ final class ControlRuby {
         lastSong.remove(tv);
         baseSize.remove(tv);
         fitText.remove(tv);
-        Fonts.applyCtrl(tv, false);
+        Fonts.applyCtrl(tv, false, false);
         if (tv.getTextSize() != o.size) tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, o.size);
         // getMinHeight 返回 -1 表示原来是按行数限制的
         if (tv.getMinHeight() != o.minH) {
