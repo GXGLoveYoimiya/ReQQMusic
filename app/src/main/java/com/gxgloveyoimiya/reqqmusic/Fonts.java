@@ -35,7 +35,7 @@ final class Fonts {
     /** 歌词各语言的字体（下标见上面的常量）；全空表示不换 */
     static final String[] lyric = new String[LANGS];
     static boolean lyricOn;
-    /** 假名按实际宽窄排（不再每个字占一整格） */
+    /** 小假名只占半格多一点，普通假名在格子里居中 */
     static boolean kanaOn;
     /** 播放控件字体：ctrlSpec 为空时跟随歌词字体 */
     static boolean ctrlOn;
@@ -75,7 +75,7 @@ final class Fonts {
 
     private static final Map<String, File> kanaFiles = new HashMap<>();
 
-    /** 实际读的字体文件：开了“假名按实际宽窄排”时是改过宽度表的副本，做不出来就是原文件 */
+    /** 实际读的字体文件：开了“收紧小假名”时是改过宽度表的副本，做不出来就是原文件 */
     private static File kana(String spec) {
         File src = file(spec);
         if (!kanaOn || src == null || !src.canRead()) return src;
@@ -85,7 +85,7 @@ final class Fonts {
             File use = src;
             try {
                 File d = cacheDir();
-                String id = "kana1|" + src.getPath() + "|" + src.length() + "|" + src.lastModified() + "|" + ttcIndex(spec);
+                String id = "kana2|" + src.getPath() + "|" + src.length() + "|" + src.lastModified() + "|" + ttcIndex(spec);
                 String name = java.util.UUID.nameUUIDFromBytes(id.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
                 File f = new File(d, name + ".font"), no = new File(d, name + ".none"); // .none：这个字体不用改或改不了
                 ctrlFiles.add(f.getName());

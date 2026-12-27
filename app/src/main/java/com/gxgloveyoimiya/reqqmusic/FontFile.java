@@ -1,7 +1,5 @@
 package com.gxgloveyoimiya.reqqmusic;
 
-import android.graphics.Canvas;
-
 import java.io.File;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
@@ -128,8 +126,8 @@ final class FontFile {
     }
 
     /**
-     * 复制一份字体，把假名从“每个字占一整格”改成按字形实际宽窄排（比例宽度）：只改宽度表，字形不动，
-     * 所以量字、逐字变色、换行用的都是同一套宽度。两侧留白按笔画形状定：竖笔（ド り に）多留，斜笔和尖角（ル く）少留。
+     * 复制一份字体，调整假名的排法：普通假名占一整格、在格子里居中（有的字体 ド 左边会空出一大块），
+     * 小假名（っ ゃ ッ ィ）只占半格多一点。只改宽度表，字形不动，所以量字、逐字变色、换行用的都是同一套宽度。
      * 只支持 TrueType 轮廓的字体；假名本来就不是整格宽的、没有假名的、别的格式，都返回 false（照用原字体）
      */
     static boolean copyWithKana(File src, int ttcIndex, File out) {
@@ -178,16 +176,16 @@ final class FontFile {
             if (tf == null) return false;
             android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
             p.setTypeface(tf);
-            KanaShape shape = new KanaShape(p);
+            p.setTextSize(1000);
             int changed = 0;
             for (int u = 0x3041; u <= 0x30FE; u++) {
                 if (u > 0x3096 && u < 0x309D || u == 0x309F || u == 0x30A0 || u == 0x30FB) continue; // 单独的浊点、间隔号等不动
                 int g = glyph(in, cmap, u);
                 if (g <= 0 || g >= glyphs || (nb.getShort(g * 4) & 0xFFFF) != em) continue; // 本来就不是整格宽
-                float[] m = shape.margins(u);
+                float[] m = cell(p, u);
                 if (m == null) continue;
-                nb.putShort(g * 4, (short) Math.round(Math.min(1f, m[0] + m[1] + m[2]) * em));
-                nb.putShort(g * 4 + 2, (short) Math.round(m[0] * em));
+                nb.putShort(g * 4, (short) Math.round(m[0] * em));
+                nb.putShort(g * 4 + 2, (short) Math.round(m[1] * em));
                 changed++;
             }
             if (changed == 0) return false;
@@ -211,47 +209,17 @@ final class FontFile {
         }
     }
 
-    /** 量假名的字形：墨迹宽度和两侧该留多少白（都按一个字号的比例） */
-    private static final class KanaShape {
-        private static final int Z = 100, W = Z * 2;
-        private final android.graphics.Paint p;
-        private final android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(W, W, android.graphics.Bitmap.Config.ARGB_8888);
-        private final Canvas c = new Canvas(bmp);
-        private final int[] px = new int[W * W];
+    /** 小假名：っ ゃ ゅ ょ ぁ… ッ ャ ィ… */
+    private static final String SMALL = "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ";
 
-        KanaShape(android.graphics.Paint p) { this.p = p; p.setColor(0xFF000000); }
-
-        /** {左边留白, 墨迹宽度, 右边留白} */
-        float[] margins(int u) {
-            String s = String.valueOf((char) u);
-            android.graphics.Rect b = new android.graphics.Rect();
-            p.setTextSize(1000);
-            p.getTextBounds(s, 0, 1, b);
-            if (b.isEmpty()) return null;
-            float ink = b.width() / 1000f;
-            if (u == 0x30FC) return new float[]{0.08f, ink, 0.08f}; // 长音符
-            p.setTextSize(Z);
-            bmp.eraseColor(0);
-            c.drawText(s, Z / 2f, Z * 1.4f, p);
-            bmp.getPixels(px, 0, W, 0, 0, W, W);
-            int x0 = W, x1 = -1;
-            int[] l = new int[W], r = new int[W];
-            for (int y = 0; y < W; y++) {
-                l[y] = W; r[y] = -1;
-                for (int x = 0; x < W; x++) if ((px[y * W + x] >>> 24) > 127) { l[y] = Math.min(l[y], x); r[y] = x; }
-                x0 = Math.min(x0, l[y]); x1 = Math.max(x1, r[y]);
-            }
-            if (x1 < 0) return null;
-            // 每一行的笔画离字的边缘多远（最多算 1/4 字宽），按整个字高平均：竖笔接近 0，斜笔大
-            float far = Z * 0.25f, suml = 0, sumr = 0;
-            int from = Math.round(Z * 0.53f), to = Math.round(Z * 1.38f);
-            for (int y = from; y < to; y++) {
-                suml += r[y] < 0 ? far : Math.min(far, l[y] - x0);
-                sumr += r[y] < 0 ? far : Math.min(far, x1 - r[y]);
-            }
-            float n = (to - from) * Z;
-            return new float[]{Math.max(0.035f, 0.2f - 0.6f * suml / n), ink, Math.max(0.035f, 0.2f - 0.6f * sumr / n)};
-        }
+    /** 一个假名占多宽、左边留多少白（都按一个字号的比例）：普通假名占一整格、居中；小假名占半格多一点，两侧只留一点空 */
+    private static float[] cell(android.graphics.Paint p, int u) {
+        android.graphics.Rect b = new android.graphics.Rect();
+        p.getTextBounds(String.valueOf((char) u), 0, 1, b);
+        if (b.isEmpty()) return null;
+        float ink = b.width() / 1000f;
+        float w = SMALL.indexOf(u) >= 0 ? Math.min(1f, Math.max(0.6f, ink + 0.1f)) : 1f;
+        return new float[]{w, (w - ink) / 2f};
     }
 
     /** cmap 表里查一个字（基本平面）的字形序号；没有返回 0 */

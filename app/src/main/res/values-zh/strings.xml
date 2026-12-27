@@ -179,8 +179,8 @@
     <string name="pref_font_lyric">更换歌词字体</string>
     <string name="pref_font_lyric_summary">用指定字体显示歌词，以及播放页的歌名、歌手和“制作团队”按钮。可以按语言分别指定，未指定的语言使用默认字体。也可以在播放页长按歌词，选择“歌词字体”更换。重启 QQ音乐 后生效</string>
     <string name="font_group_spacing">排版</string>
-    <string name="pref_font_kana">收紧假名间距</string>
-    <string name="pref_font_kana_summary">假名按字形的实际宽度排列，不再每个字占一整格。对本页更换的字体生效，部分字体不支持。</string>
+    <string name="pref_font_kana">收紧小假名</string>
+    <string name="pref_font_kana_summary">“っ”“ゃ”等小假名只占半格多一点，其他假名占一格并居中。对本页更换的字体生效，部分字体不支持。</string>
     <string name="pref_font_ctrl">更换播放控件字体</string>
     <string name="pref_font_ctrl_summary">用指定字体显示 QQ音乐 播放控件中的歌词、歌名和歌手，不影响其他应用。仅适用于 HyperOS，需在 LSPosed 中为模块勾选“系统界面”，重启手机后生效</string>
     <string name="pref_font_ctrl_pick">控件字体</string>

@@ -202,7 +202,7 @@ class SettingsActivity : LocalizedActivity() {
         @JvmField
         val KEY_FONT_LYRIC_LANG = arrayOf("font_lyric_default", "font_lyric_ja", "font_lyric_zh_hans", "font_lyric_zh_hant", "font_lyric_latin", "font_lyric_ko")
         const val KEY_FONT_CTRL = "font_ctrl"
-        /** 假名按实际宽窄排（对上面几处换上的字体都有效） */
+        /** 收紧小假名（对上面几处换上的字体都有效） */
         const val KEY_FONT_KANA = "font_kana"
         /** 字体页“我的搭配”：歌词各语言的字体写法，换行分隔 */
         const val KEY_FONT_PRESET_MINE = "font_preset_mine"

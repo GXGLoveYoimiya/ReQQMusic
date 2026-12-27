@@ -179,8 +179,8 @@
     <string name="pref_font_lyric">歌詞のフォントを変更</string>
     <string name="pref_font_lyric_summary">歌詞と、再生画面の曲名・アーティスト・「制作团队」ボタンを指定したフォントで表示します。言語ごとに指定でき、指定していない言語は既定のフォントを使います。再生画面で歌詞を長押しし、「歌詞のフォント」から変更することもできます。QQ音楽 の再起動後に反映されます</string>
     <string name="font_group_spacing">文字組み</string>
-    <string name="pref_font_kana">かなの間隔を詰める</string>
-    <string name="pref_font_kana_summary">かなを 1 文字ずつ全角幅で並べず、字形の実際の幅に合わせて並べます。このページで変更したフォントに適用されます。対応していないフォントもあります。</string>
+    <string name="pref_font_kana">小書きかなの間隔を詰める</string>
+    <string name="pref_font_kana_summary">「っ」「ゃ」などの小書きかなを半角より少し広い幅で並べ、ほかのかなは全角幅の中央に配置します。このページで変更したフォントに適用されます。対応していないフォントもあります。</string>
     <string name="pref_font_ctrl">再生コントロールのフォントを変更</string>
     <string name="pref_font_ctrl_summary">QQ音楽 の再生コントロールの歌詞・曲名・アーティストを指定したフォントで表示します。ほかのアプリには影響しません。HyperOS のみ対応です。LSPosed でモジュールのスコープに「システム UI」を追加する必要があり、端末の再起動後に反映されます</string>
     <string name="pref_font_ctrl_pick">コントロールのフォント</string>
