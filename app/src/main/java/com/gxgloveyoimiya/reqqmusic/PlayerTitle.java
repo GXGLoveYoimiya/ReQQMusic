@@ -904,7 +904,7 @@ final class PlayerTitle {
     }
 
     /**
-     * 长歌名：先缩小字号直到放得下（最小到原来的 3/4），还放不下就末尾省略，不来回滚动。
+     * 长歌名：先缩小字号直到放得下（最小到原来的 3/4），还放不下就照 QQ音乐 原来的方式滚动。
      * 歌名控件的宽度跟着文字走，换歌的那一刻还是上一首的宽度：先按原字号排一次版，画出来之前再看放不放得下，
      * 放不下就缩小、重排，这一帧不画，所以看不到字号变化。行高始终按原字号算（SameHeight），下面的歌手不动。
      */
@@ -912,7 +912,6 @@ final class PlayerTitle {
         float base = baseSize(tv);
         tv.setTag(TAG_SIZE, base);
         if (tv.getTextSize() != base) tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, base);
-        if (tv.getEllipsize() != android.text.TextUtils.TruncateAt.END) tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
         if (tv.getTag(TAG_FIT) != null) return; // 已经在等了
         android.view.ViewTreeObserver.OnPreDrawListener l = new android.view.ViewTreeObserver.OnPreDrawListener() {
             @Override

@@ -427,6 +427,20 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             return;
         }
         XposedBridge.hookAllConstructors(bean, new XC_MethodHook() {
+            /** 歌词交给界面之前先定好这首歌用什么字体：等注音算完再定的话，已经显示出来的句子会突然换字体 */
+            @Override
+            protected void beforeHookedMethod(MethodHookParam p) {
+                try {
+                    Object[] a = p.args;
+                    if (a == null || a.length < 4 || !lyric.isInstance(a[1])) return;
+                    List<String> texts = new ArrayList<>();
+                    for (Object[] l : sentences(a[1])) texts.add((String) l[0]);
+                    Fonts.onSong(texts);
+                } catch (Throwable e) {
+                    Log.w(TAG, "歌词字体：提前判断语言失败 " + e);
+                }
+            }
+
             @Override
             protected void afterHookedMethod(MethodHookParam p) {
                 Object[] a = p.args;

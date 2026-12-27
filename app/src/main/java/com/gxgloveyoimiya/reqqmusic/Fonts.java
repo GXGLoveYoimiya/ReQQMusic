@@ -367,6 +367,8 @@ final class Fonts {
     /** 换了歌：按整首歌词判断语言（有一成以上的句子带假名＝日文；带韩文＝韩文；只有汉字按简繁；否则拉丁） */
     static void onSong(java.util.List<String> lines) {
         if (lines == null || lines.isEmpty()) return;
+        Song[] cur = songs;
+        if (cur.length > 0 && cur[0].lines.equals(lines)) return; // 就是刚登记过的这首
         int ja = 0, ko = 0, han = 0, hant = 0, latin = 0, n = 0;
         StringBuilder hanText = new StringBuilder();
         for (String x : lines) {
