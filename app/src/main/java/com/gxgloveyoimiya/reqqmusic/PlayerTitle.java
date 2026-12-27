@@ -152,6 +152,7 @@ final class PlayerTitle {
                         CharSequence now = tv.getText();
                         if (!(now instanceof Spanned && ((Spanned) now).getSpans(0, now.length(), Ruby.class).length > 0)) lift(tv, false);
                         if (ruby) annotate(tv, k == 1);
+                        align(tv);
                     }
                 } catch (Throwable e) {
                     Log.w(Hook.TAG, "播放页歌名: " + e);
@@ -329,6 +330,7 @@ final class PlayerTitle {
                     if (font) refont(tv, tv.getText());
                     Boolean isTitle = titles.get(tv);
                     if (ruby && isTitle != null) annotate(tv, isTitle);
+                    if (isTitle != null) align(tv);
                 } catch (Throwable e) {
                     Log.w(Hook.TAG, "播放页歌名: " + e);
                 }
@@ -346,7 +348,7 @@ final class PlayerTitle {
         boolean has = cs instanceof Spanned && ((Spanned) cs).getSpans(0, cs.length(), Ruby.class).length > 0;
         boolean ok = Kana.hasKanji(text) && (!title || japaneseTitle(text)) || !title && hints.containsKey(text);
         if (!ok) {
-            if (has) { own.set(Boolean.TRUE); try { tv.setText(strip(cs)); } finally { own.remove(); } } // 之前标错了：去掉
+            if (has) { own.set(Boolean.TRUE); try { tv.setText(strip(cs)); } finally { own.remove(); } align(tv); } // 之前标错了：去掉
             lift(tv, false);
             return;
         }
@@ -419,6 +421,7 @@ final class PlayerTitle {
         try { tv.setText(ss); } finally { own.remove(); }
         if (Boolean.TRUE.equals(titles.get(tv))) fit(tv); // 注音比汉字宽时整行会变宽
         lift(tv, true);
+        align(tv);
     }
 
     /** 标了日文注音的一段用日文字体（光看字会当成中文的 群青；数字和汉字分属两段的 31世 也得合成一段，否则读音会各画一遍） */
@@ -792,7 +795,7 @@ final class PlayerTitle {
                 float bottom = Math.max(box.bottom, tv.getTextSize() * 0.1f);
                 paint.getTextBounds("国", 0, 1, box);
                 float y = base + bottom + tv.getTextSize() * 0.05f - box.top;
-                float x = tv.getTotalPaddingLeft() + tv.getScrollX();
+                float x = tv.getTotalPaddingLeft() + tv.getScrollX() + shiftOf(tv) - inkLeft(cached.getText(), paint);
                 c.save();
                 c.translate(x, y - cached.getLineBaseline(0));
                 cached.draw(c);
@@ -949,6 +952,48 @@ final class PlayerTitle {
         }
     }
 
+    /** 为了左边对齐往左挪了多少（正数，像素）的 tag key */
+    private static final int TAG_ALIGN = 0x7e5a1708;
+
+    private static float shiftOf(TextView tv) {
+        Object o = tv.getTag(TAG_ALIGN);
+        return o instanceof Float ? (Float) o : 0f;
+    }
+
+    /**
+     * 歌名和歌手名左边对齐：每个字的左边自带一点空白，字号越大空得越多；第一个字的注音比汉字宽时汉字还会被往右推。
+     * 把控件往左挪这么多，让第一个字的笔画正好从控件左边开始（宽出来的注音往左伸）。
+     */
+    private static void align(TextView tv) {
+        try {
+            CharSequence t = tv.getText();
+            float old = shiftOf(tv), dx = t == null || t.length() == 0 ? 0f : Math.max(0f, inkLeft(t, tv.getPaint()));
+            if (dx == old || Math.abs(tv.getTranslationX() + old) > 0.5f) return; // QQ 自己在挪它：不动
+            tv.setTag(TAG_ALIGN, dx);
+            tv.setTranslationX(-dx);
+        } catch (Throwable e) {
+            Log.w(Hook.TAG, "播放页歌名对齐: " + e);
+        }
+    }
+
+    /** 这行字第一个字的笔画离行首多远（像素，算上字体、注音撑开的宽度） */
+    private static float inkLeft(CharSequence t, Paint base) {
+        int n = Character.charCount(Character.codePointAt(t, 0));
+        Paint p = new Paint(base);
+        float in = 0f;
+        if (t instanceof Spanned) {
+            Spanned sp = (Spanned) t;
+            LangFont[] f = sp.getSpans(0, n, LangFont.class);
+            if (f.length > 0 && f[0].getTypeface() != null) p.setTypeface(f[0].getTypeface());
+            for (Ruby r : sp.getSpans(0, n, Ruby.class)) if (sp.getSpanStart(r) == 0) in = r.indent(p, t, 0, sp.getSpanEnd(r));
+        }
+        float size = p.getTextSize();
+        p.setTextSize(1000);
+        android.graphics.Rect b = new android.graphics.Rect();
+        p.getTextBounds(t.toString(), 0, n, b);
+        return b.isEmpty() ? in : in + b.left * size / 1000f;
+    }
+
     /** 原字号（缩小长歌名前）的 tag key */
     private static final int TAG_SIZE = 0x7e5a1706;
     /** 正在等排版结果的监听（OnPreDrawListener）的 tag key */
@@ -984,6 +1029,7 @@ final class PlayerTitle {
                     float need = android.text.Layout.getDesiredWidth(tv.getText(), tv.getPaint());
                     if (avail <= 0 || need <= avail + 1 || tv.getTextSize() != b) return true;
                     tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Math.max(b * MIN_SCALE, b * avail / need * 0.99f));
+                    align(tv);
                     return false;
                 } catch (Throwable e) {
                     Log.w(Hook.TAG, "播放页歌名缩放: " + e);
@@ -1045,6 +1091,12 @@ final class PlayerTitle {
             float base = padTop - (fontPadding ? fm.top : fm.ascent);
             float top = base + rubyBaseline(p) + kana.top;
             return top < 0 ? (int) Math.ceil(-top) + 3 : 0;
+        }
+
+        /** 注音比汉字宽时，汉字离这一段左边多远 */
+        float indent(Paint p, CharSequence text, int start, int end) {
+            prep(p);
+            return Math.max(0f, (small.measureText(reading) - p.measureText(text, start, end)) / 2f);
         }
 
         @Override
