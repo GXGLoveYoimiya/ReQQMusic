@@ -558,11 +558,30 @@ final class PlayerTitle {
                 ((android.view.ViewGroup) p).setClipChildren(false);
                 ((android.view.ViewGroup) p).setClipToPadding(false);
             }
+            // 父容器不裁剪后，滚动的长歌名会越过自己的右边界跑到红心下面：控件自己按左右边界裁剪（上下放宽）
+            if (tv.getTag(TAG_CLIP) == null) {
+                tv.setTag(TAG_CLIP, Boolean.TRUE);
+                tv.addOnLayoutChangeListener((v, l, t, r, b2, ol, ot, or, ob) -> clipSides(v));
+            }
+            clipSides(tv);
+        }
+    }
+
+    private static void clipSides(android.view.View v) {
+        try {
+            int w = v.getWidth(), h = v.getHeight();
+            if (w <= 0 || h <= 0) return;
+            android.graphics.Rect cur = v.getClipBounds();
+            android.graphics.Rect want = new android.graphics.Rect(0, -h, w, h * 2);
+            if (!want.equals(cur)) v.setClipBounds(want);
+        } catch (Throwable ignored) {
         }
     }
 
     /** 记原来上边距用的 tag key（应用自己的 id 不会用到这个值） */
     private static final int TAG_BASE = 0x7e5a1701;
+    /** 已加过“左右裁剪”监听的 tag key */
+    private static final int TAG_CLIP = 0x7e5a1702;
 
     /** 汉字上方画假名：这一段的宽度取汉字和假名里较宽的，行高加上假名的高度 */
     static final class Ruby extends ReplacementSpan {
