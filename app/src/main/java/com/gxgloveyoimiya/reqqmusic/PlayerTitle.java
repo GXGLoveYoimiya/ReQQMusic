@@ -59,7 +59,8 @@ final class PlayerTitle {
     static void init(ClassLoader cl) {
         if (!font && !ruby && notes == 0) return;
         active = ruby;
-        if (ruby) { hookLongPress(); Hook.runInWorker(JaName::load); }
+        if (ruby) hookLongPress();
+        if (ruby || notes != 0) Hook.runInWorker(JaName::load);
         hookSongLanguage(cl);
         XposedHelpers.findAndHookMethod(TextView.class, "setTypeface", Typeface.class, new XC_MethodHook() {
             @Override
@@ -168,21 +169,38 @@ final class PlayerTitle {
         protected boolean removeEldestEntry(Map.Entry<String, Boolean> e) { return size() > 4000; }
     });
 
-    /** 界面显示歌名、歌手前都要先从 SongInfo 取文字：取的时候顺便记下这首歌的语种 */
+    /** 歌名（括号前）→ 歌手栏的文字：小字里和歌手重复的名字不再显示 */
+    private static final Map<String, String> songSinger = Collections.synchronizedMap(new java.util.LinkedHashMap<String, String>(256, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, String> e) { return size() > 4000; }
+    });
+
+    /** 界面显示歌名、歌手前都要先从 SongInfo 取文字：取的时候顺便记下这首歌的语种和歌手 */
     private static void hookSongLanguage(ClassLoader cl) {
         try {
             Class<?> song = XposedHelpers.findClass(Songs.SONG, cl);
             final java.lang.reflect.Method lang = song.getDeclaredMethod(Q.LANGUAGE);
             if (lang.getReturnType() != int.class) return;
+            final java.lang.reflect.Method singer = song.getDeclaredMethod(Q.SINGER);
             XC_MethodHook h = new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam p) {
                     if (!(p.getResult() instanceof String)) return;
                     String s = (String) p.getResult();
+                    if (notes != 0 && p.method.getName().equals(Q.NAME) && (!main(s).equals(s) || Bilingual.mixed(s))) { // 只有这些歌名要看歌手是谁
+                        try {
+                            Object who = singer.invoke(p.thisObject);
+                            if (who instanceof String) songSinger.put(main(s), (String) who);
+                        } catch (Throwable ignored) {
+                        }
+                    }
                     if (!Kana.hasKanji(s)) return; // 只有汉字才分不清是哪国的
                     try {
                         boolean ja = (Integer) lang.invoke(p.thisObject) == 3;
-                        songJa.put(p.method.getName().equals(Q.NAME) ? main(s) : s, ja);
+                        boolean name = p.method.getName().equals(Q.NAME);
+                        songJa.put(name ? main(s) : s, ja);
+                        String[] two = name && notes != 0 ? Bilingual.split(s, songSinger.get(main(s))) : null;
+                        if (two != null) songJa.put(main(two[0]), ja); // 整理后只剩中文那一半
                     } catch (Throwable ignored) {
                     }
                 }
@@ -668,17 +686,21 @@ final class PlayerTitle {
      */
     private static CharSequence shape(String text, boolean title) {
         if (!title && ruby) text = JaName.convert(text); // 菅田将晖 (すだ まさき) → 菅田将暉
+        String singers = title && notes != 0 ? songSinger.get(main(text)) : null;
+        String[] two = title && notes != 0 ? Bilingual.split(text, singers) : null; // 轻涟 La vaguelette：英文挪到下面
+        if (two != null) text = two[0];
         boolean bracket = text.indexOf('(') >= 0 || text.indexOf('（') >= 0 || text.indexOf('【') >= 0 || text.indexOf('[') >= 0;
         java.util.regex.Matcher dash = title && notes != 0 ? DASH_NOTE.matcher(text) : null;
         boolean hasDash = dash != null && dash.matches();
         if (!hasDash && title && notes != 0) { dash = DASH_VER.matcher(text); hasDash = dash.matches(); }
-        if (!bracket && !hasDash && !(title && notes != 0 && FEAT.matcher(text).find())) return null;
+        if (two == null && !bracket && !hasDash && !(title && notes != 0 && FEAT.matcher(text).find())) return null;
         String tail = null;
         if (hasDash) { tail = dash.group(2).trim(); text = dash.group(1); }
         android.text.SpannableStringBuilder out = new android.text.SpannableStringBuilder();
         List<Furigana.Ruby> hint = new java.util.ArrayList<>();
         List<String> under = new java.util.ArrayList<>(); // 挪到下面一行的小字
-        boolean changed = hasDash;
+        if (two != null) under.add(two[1]);
+        boolean changed = hasDash || two != null;
         int i = 0, n = text.length();
         while (i < n) {
             char c = text.charAt(i);
@@ -740,7 +762,9 @@ final class PlayerTitle {
         while (out.length() > 0 && out.charAt(out.length() - 1) == ' ') out.delete(out.length() - 1, out.length());
         if (out.length() == 0) return null; // 整个歌名都在括号里：不动
         if (!hint.isEmpty()) hints.put(out.toString(), hint);
+        if (singers != null) under.removeIf(u -> JaName.allIn(u, singers)); // (+菅田将暉)、feat. 幾田りら：下面歌手栏已经有了
         if (!under.isEmpty()) belowText.put(out.toString(), String.join(" · ", under));
+        else if (title) belowText.remove(out.toString());
         return out;
     }
 

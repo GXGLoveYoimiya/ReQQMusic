@@ -68,6 +68,36 @@ final class JaName {
         return Kana.hasChineseOnly(r) ? hans : r;
     }
 
+    private static final Pattern GUEST = Pattern.compile("^(?:[+＋]|(?i:feat|ft|featuring|with)(?:\\.|(?=\\s)))\\s*");
+
+    /** 歌名后面的说明（+菅田将暉、feat. 幾田りら）里的人是不是全都在歌手栏里。简体、日文写法算同一个 */
+    static boolean allIn(String note, String singers) {
+        load();
+        java.util.Set<String> who = new java.util.HashSet<>();
+        for (String s : (singers + "/" + convert(singers)).split("[/、]")) {
+            who.add(plain(s));
+            int b = Math.max(s.indexOf('('), s.indexOf('（'));
+            if (b > 0) { // 米津玄師 (よねづ けんし)：名字和括号里的都算
+                who.add(plain(s.substring(0, b)));
+                who.add(plain(s.substring(b + 1).replaceAll("[)）]\\s*$", "")));
+            }
+        }
+        who.remove("");
+        String n = GUEST.matcher(note.trim()).replaceFirst("");
+        if (who.contains(plain(n))) return true;
+        boolean any = false;
+        for (String s : n.split("[/、,，&＆×+＋]")) {
+            if (plain(s).isEmpty()) continue;
+            if (!who.contains(plain(s))) return false;
+            any = true;
+        }
+        return any;
+    }
+
+    private static String plain(String s) {
+        return fold(s.replaceAll("[\\s　]+", "")).toLowerCase(java.util.Locale.ROOT);
+    }
+
     /** 都换成简体、“々”换成前一个字，用来比较（水樹奈々 → 水树奈奈） */
     private static String fold(String s) {
         StringBuilder b = new StringBuilder(s.length());
