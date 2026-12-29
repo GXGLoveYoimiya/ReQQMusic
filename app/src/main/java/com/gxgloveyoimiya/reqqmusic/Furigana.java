@@ -681,7 +681,8 @@ public final class Furigana {
                             split(sp[q], Kana.toHiragana(rp[q]), o, out);
                             o += sp[q].length();
                         }
-                    } else split(sub, Kana.toHiragana(String.join("", rp)), i, out);
+                    } else if (sp.length == 1 && rp.length == 2) splitName(sub, Kana.toHiragana(rp[0]), Kana.toHiragana(rp[1]), i, out);
+                    else split(sub, Kana.toHiragana(String.join("", rp)), i, out);
                     if (spans != null) spans.add(new int[]{i, i + len});
                     hit = len;
                     break;
@@ -690,6 +691,67 @@ public final class Furigana {
             i += hit > 0 ? hit : 1;
         }
         return out;
+    }
+
+    /** 读音里用空格分开了姓和名的（なかしま みか），名字也拆成姓、名两段，各标各的 */
+    static List<Ruby> splitNames(String text, List<Ruby> in) {
+        List<Ruby> out = new ArrayList<>();
+        for (Ruby r : in) {
+            String[] rp = r.reading.split(" ");
+            if (rp.length == 2 && r.end <= text.length()) splitName(text.substring(r.start, r.end), Kana.toHiragana(rp[0]), Kana.toHiragana(rp[1]), r.start, out);
+            else out.add(new Ruby(r.start, r.end, r.reading.replace(" ", "")));
+        }
+        return out;
+    }
+
+    /** 没分开写的名字（中島美嘉）按分开的读音（なかしま、みか）找姓和名的分界；看不出来的整个标 */
+    private static void splitName(String name, String family, String given, int offset, List<Ruby> out) {
+        int best = -1, score = 0;
+        for (int k = 1; k < name.length(); k++) {
+            int a = fits(name.substring(0, k), family, true), b = fits(name.substring(k), given, false);
+            if (a < 0 || b < 0) continue;
+            int s = a + b;
+            if (s > score) { score = s; best = k; }
+        }
+        if (best < 0 && name.length() == 4 && allKanji(name)) best = 2; // 当字读音查不到：四个字的名字绝大多数是两字姓
+        if (best < 0) { split(name, family + given, offset, out); return; }
+        split(name.substring(0, best), family, offset, out);
+        split(name.substring(best), given, offset + best, out);
+    }
+
+    /** 这几个字能不能读成这样：3 名单里有这个姓，2 每个字的词典读音拼得出来，0 看不出来，-1 假名对不上 */
+    private static int fits(String surf, String rd, boolean family) {
+        List<Ruby> rs = new ArrayList<>();
+        if (!Kana.hasKanji(surf)) return Kana.toHiragana(surf).equals(rd) ? 2 : -1;
+        if (family && families().contains(surf + rd)) return 3;
+        split(surf, rd, 0, rs);
+        if (rs.isEmpty()) return -1;
+        try {
+            for (Ruby r : rs) {
+                String s = surf.substring(r.start, r.end);
+                if (!allKanji(s)) return -1;
+                if (splitByChar(s, 0, r.reading) == null) return 0;
+            }
+            return 2;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private static volatile java.util.Set<String> families;
+
+    /** 名单里出现过的姓：“中島なかしま” */
+    private static java.util.Set<String> families() {
+        java.util.Set<String> f = families;
+        if (f != null) return f;
+        f = new java.util.HashSet<>();
+        for (String v : names().values()) {
+            String[] p = v.split("\t");
+            if (p.length < 2) continue;
+            String[] s = p[0].split(" "), r = p[1].split(" ");
+            if (s.length == 2 && r.length == 2) f.add(s[0] + Kana.toHiragana(r[0]));
+        }
+        return families = f;
     }
 
     /**

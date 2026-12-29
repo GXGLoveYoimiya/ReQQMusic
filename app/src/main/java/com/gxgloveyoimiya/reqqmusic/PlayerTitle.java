@@ -370,7 +370,7 @@ final class PlayerTitle {
             try {
                 r = title ? Hook.titleLine(text, text.length()) : Furigana.nameRubies(text, 0, text.length(), null);
                 r = withoutNotes(text, r);
-                if (hint != null) r = merge(r, hint);
+                if (hint != null) r = merge(r, Furigana.splitNames(text, hint));
                 List<Furigana.Ruby> known = title ? SongCache.title(key) : null; // 等词典的时候歌词那边已经给出了读音
                 if (known != null) r = known; else SongCache.saveTitle(key, r);
                 r = RubyFix.apply(text, r);
@@ -696,10 +696,11 @@ final class PlayerTitle {
             while (segEnd > segStart && out.charAt(segEnd - 1) == ' ') segEnd--;
             String seg = out.subSequence(segStart, segEnd).toString();
             boolean round = want == ')' || want == '）';
-            if (!title && round && ruby && kanaOnly(in) && Kana.hasKanji(seg) && !Kana.hasKana(seg)) {
-                // 小松未可子 (こまつ みかこ)：读音标到名字上方，括号去掉
+            if (!title && round && ruby && kanaOnly(in) && Kana.hasKanji(seg) && !Kana.hasKana(seg) && !Kana.hasChineseOnly(seg)) {
+                // 小松未可子 (こまつ みかこ)：读音标到名字上方，括号去掉。
+                // 名字是简体写法（中岛美嘉）的不标，读音留在后面的括号里
                 out.delete(segEnd, out.length());
-                hint.add(new Furigana.Ruby(segStart, segEnd, in.replaceAll("[ 　・]", "")));
+                hint.add(new Furigana.Ruby(segStart, segEnd, in.trim().replaceAll("[ 　・]+", " ")));
                 changed = true;
             } else if (notes == 0) {
                 out.append(text, i, close + 1); // 照常显示
