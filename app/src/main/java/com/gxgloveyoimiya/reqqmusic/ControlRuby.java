@@ -1589,6 +1589,13 @@ final class ControlRuby {
         lastSong.remove(tv);
         baseSize.remove(tv);
         fitText.remove(tv);
+        waiting.remove(tv);
+        lastChange.remove(tv);
+        shots.remove(tv);
+        // 两个播放器这一行文字相同时系统不会重新设置文字，歌名和歌手的粗细样式要自己去掉
+        CharSequence t = tv.getText();
+        if (t instanceof android.text.Spanned && ((android.text.Spanned) t).getSpans(0, t.length(), Styled.class).length > 0)
+            tv.setText(t.toString());
         Fonts.applyCtrl(tv, false, false);
         if (tv.getTextSize() != o.size) tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, o.size);
         // getMinHeight 返回 -1 表示原来是按行数限制的
@@ -1648,14 +1655,26 @@ final class ControlRuby {
             return;
         }
         if (applyArtistFit(tv, b)) return;
-        final String want = String.valueOf(tv.getText());
+        whenLaidOut(tv, String.valueOf(tv.getText()), b, true);
+    }
+
+    /** 还没排版的控件 → 等着缩小字号的那句文字 */
+    private static final Map<TextView, String> waiting = new java.util.WeakHashMap<>();
+
+    /**
+     * 控件排好版、下一次绘制之前再缩小字号。每个控件最多挂一个监听（灵动岛里有个从不显示的占位卡片，
+     * 每句都挂的话会一直堆着）；这期间文字换了，或控件换给了别的播放器，就什么都不做。
+     */
+    private static void whenLaidOut(TextView tv, String want, float b, boolean artist) {
+        if (waiting.put(tv, want) != null) return;
         tv.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
             @Override
             public boolean onPreDraw() {
                 android.view.ViewTreeObserver o = tv.getViewTreeObserver();
                 if (o.isAlive()) o.removeOnPreDrawListener(this);
-                if (!want.equals(String.valueOf(tv.getText()))) return true; // 这期间文字已经换了，交给下一次
-                return !applyArtistFit(tv, b) || tv.getTextSize() == b;
+                String w = waiting.remove(tv);
+                if (w == null || !before.containsKey(tv) || !w.equals(String.valueOf(tv.getText()))) return true;
+                return !(artist ? applyArtistFit(tv, b) : applyFit(tv, b)) || tv.getTextSize() == b;
             }
         });
     }
@@ -1875,7 +1894,8 @@ final class ControlRuby {
     /** 把歌名控件此刻的文字和假名画进一张图（换句动画的“上一句”）。动画进行中不存，那时控件是透明的占位 */
     private static void snapshot(TextView tv) {
         try {
-            if (tv == null || !(tv.getParent() instanceof android.view.ViewGroup) || rubyAnim.containsKey(tv)) return;
+            if (!before.containsKey(tv)) return; // 现在显示的不是 QQ音乐 的歌词（别的播放器的卡片）：不碰
+            if (!(tv.getParent() instanceof android.view.ViewGroup) || rubyAnim.containsKey(tv)) return;
             if (tv.getWidth() <= 0 || tv.getHeight() <= 0 || !tv.isShown()) return;
             android.view.ViewGroup card = (android.view.ViewGroup) tv.getParent();
             RubyLayer l = layers.get(card);
@@ -2020,17 +2040,7 @@ final class ControlRuby {
             return;
         }
         if (applyFit(tv, b)) return;
-        final String want = st;
-        tv.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
-            @Override
-            public boolean onPreDraw() {
-                android.view.ViewTreeObserver o = tv.getViewTreeObserver();
-                if (o.isAlive()) o.removeOnPreDrawListener(this);
-                // 这期间已经换成了别的文字（例如署名、版权等信息行）：不按上一句的结果缩小
-                if (!want.equals(String.valueOf(tv.getText()))) return true;
-                return !applyFit(tv, b) || tv.getTextSize() == b;
-            }
-        });
+        whenLaidOut(tv, st, b, false);
     }
 
     /** 控件还没排版（量不到宽度）返回 false */
