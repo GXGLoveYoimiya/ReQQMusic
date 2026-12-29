@@ -42,6 +42,8 @@ import de.robv.android.xposed.XposedHelpers;
  * 在这一句里点选一个或几个相邻的汉字，输入读音保存。改过的读音永久保存在本机，
  * 以后给这一句标注音时（歌词页、播放控件）都按用户改的读音标。
  *
+ * 读音存成空的表示“不注音”。在播放页改的歌名，歌词开头“歌名 - 歌手”那行和播放控件也照着改。
+ *
  * 保存位置：QQ音乐 自己的 files 目录（主进程和播放进程都能读）。每行：句子 \t 开始 \t 结束 \t 汉字 \t 读音 \t 歌名
  * 按句子原文对应：同一句歌词只在这首歌里出现，句子一样就算同一处。
  */
@@ -136,10 +138,27 @@ final class RubyFix {
         return l == null ? Collections.emptyList() : l;
     }
 
+    /** 用在这一行上的全部修改：开头是“歌名 - 歌手”时，先放对这个歌名做的修改，再放对这一行自己做的 */
+    static List<Fix> fixesIn(String line) {
+        List<Fix> own = fixesFor(line);
+        int dash = line == null ? -1 : line.indexOf(" - ");
+        if (dash <= 0) return own;
+        String head = line.substring(0, dash).trim();
+        List<Fix> l = fixesFor(head);
+        int note = head.indexOf(" (");
+        if (l.isEmpty() && note > 0) l = fixesFor(head = head.substring(0, note).trim());
+        if (l.isEmpty()) return own;
+        int lead = line.indexOf(head);
+        List<Fix> out = new ArrayList<>();
+        for (Fix f : l) out.add(new Fix(f.start + lead, f.end + lead, f.surface, f.reading, f.song));
+        out.addAll(own);
+        return out;
+    }
+
     /** 用户改过的读音套到注音结果上：和改动范围重叠的原注音去掉（能拆成分段的保留范围外的段），再放上用户的读音 */
     static List<Furigana.Ruby> apply(String line, List<Furigana.Ruby> rubies) {
         if (!on || line == null) return rubies;
-        List<Fix> fixes = fixesFor(line);
+        List<Fix> fixes = fixesIn(line);
         if (fixes.isEmpty()) return rubies;
         List<Furigana.Ruby> out = new ArrayList<>(rubies);
         boolean changed = false;
@@ -153,7 +172,7 @@ final class RubyFix {
         return out;
     }
 
-    /** 把 [start, end) 的读音换成 reading：重叠的原注音去掉（能拆成分段的保留范围外的段） */
+    /** 把 [start, end) 的读音换成 reading（空的表示不注音）：重叠的原注音去掉（能拆成分段的保留范围外的段） */
     static List<Furigana.Ruby> overlay(List<Furigana.Ruby> in, int start, int end, String reading) {
         List<Furigana.Ruby> next = new ArrayList<>();
         for (Furigana.Ruby r : in) {
@@ -162,18 +181,31 @@ final class RubyFix {
             List<Furigana.Ruby> ps = Furigana.alignedParts(r);
             if (ps != null) for (Furigana.Ruby p : ps) if (p.end <= start || p.start >= end) next.add(p);
         }
-        next.add(new Furigana.Ruby(start, end, reading));
+        if (!reading.isEmpty()) next.add(new Furigana.Ruby(start, end, reading));
         return next;
     }
 
-    /** 保存一处修改（reading 为 null 表示恢复默认：去掉和这个范围重叠的修改） */
-    static void save(String line, int start, int end, String reading, String song) throws Exception {
+    /**
+     * 保存一处修改。reading 为 null 表示恢复默认：去掉和这个范围重叠的修改；为空表示不注音。
+     * 范围外原来设成不注音的部分保留。noneOnly：只去掉“不注音”，用户填过的读音留着。
+     */
+    static void save(String line, int start, int end, String reading, String song, boolean noneOnly) throws Exception {
         if (line.indexOf('\t') >= 0 || line.indexOf('\n') >= 0 || line.indexOf('\r') >= 0) throw new IllegalArgumentException("歌词行含制表符/换行");
+        if (fixesFor(line).isEmpty()) { // 第一次改：记下现在的读音，恢复默认时照原样放回（重算的可能不一样：有的是对着罗马音校正过的）
+            Hook.rememberRaw(line);
+            PlayerTitle.rememberRaw(line);
+        }
         synchronized (LOCK) {
             // 直接读文件：读失败就不写，免得把已有的修改全部冲掉
             Map<String, List<Fix>> m = readTable(file());
             List<Fix> l = m.computeIfAbsent(line, k -> new ArrayList<>());
-            l.removeIf(f -> f.start < end && f.end > start);
+            for (Fix f : new ArrayList<>(l)) {
+                if (f.start >= end || f.end <= start || noneOnly && !f.reading.isEmpty()) continue;
+                l.remove(f);
+                if (!f.reading.isEmpty() || f.surface.length() != f.end - f.start) continue;
+                if (f.start < start) l.add(new Fix(f.start, start, f.surface.substring(0, start - f.start), "", f.song));
+                if (f.end > end) l.add(new Fix(end, f.end, f.surface.substring(end - f.start), "", f.song));
+            }
             if (reading != null) l.add(new Fix(start, end, line.substring(start, end), reading, song));
             if (l.isEmpty()) m.remove(line);
             write(m);
@@ -496,9 +528,9 @@ final class RubyFix {
     }
 
     /** 当前这一句显示出来的注音（已含用户的修改） */
-    private static List<Furigana.Ruby> currentRubies(String line) {
-        List<Furigana.Ruby> r = Hook.wholeRubies(line);
-        if (r == null) r = PlayerTitle.rubiesOf(line); // 播放页的歌名、歌手
+    private static List<Furigana.Ruby> currentRubies(Panel s) {
+        // 有的歌词里有一句和歌名一模一样：改的是哪个就看哪个的
+        List<Furigana.Ruby> r = s.title ? PlayerTitle.rubiesOf(s.line) : Hook.wholeRubies(s.line);
         return r == null ? Collections.emptyList() : r;
     }
 
@@ -639,10 +671,11 @@ final class RubyFix {
             return in;
         });
         cancel.setOnClickListener(v -> s.dlg.dismiss());
-        ok.setOnClickListener(v -> commit(s, false));
-        s.reset.setOnClickListener(v -> commit(s, true));
-        s.field.setOnEditorActionListener((v, id, e) -> { commit(s, false); return true; });
+        ok.setOnClickListener(v -> commit(s, SAVE));
+        s.reset.setOnClickListener(v -> commit(s, RESET));
+        s.field.setOnEditorActionListener((v, id, e) -> { commit(s, SAVE); return true; });
         refresh(s);
+        loadChoices(s, null);
         s.dlg.show();
     }
 
@@ -662,7 +695,7 @@ final class RubyFix {
         else if (s.selStart >= 0 && i == s.selEnd) s.selEnd = i + 1;
         else { s.selStart = i; s.selEnd = i + 1; }
         // 默认填上这几个字现在的读音
-        String cur = readingOf(s.line, s.selStart, s.selEnd);
+        String cur = readingOf(s, s.selStart, s.selEnd);
         s.field.setText(cur == null ? "" : cur);
         s.field.setSelection(s.field.getText().length());
         refresh(s);
@@ -672,7 +705,9 @@ final class RubyFix {
     /** 后台查词典里这几个字的读音，查到后列成一排按钮（键盘不自动弹出，要手动输入时点输入框） */
     private static void loadChoices(Panel s, String cur) {
         final int seq = ++s.lookupSeq;
-        if (s.selStart < 0) { s.choices.removeAllViews(); return; }
+        s.choices.removeAllViews();
+        addNone(s);
+        if (s.selStart < 0) return;
         final int st = s.selStart, en = s.selEnd;
         Hook.runInWorker(() -> {
             List<String> l = Furigana.candidates(s.line, st, en);
@@ -680,6 +715,7 @@ final class RubyFix {
             s.a.runOnUiThread(() -> {
                 if (seq != s.lookupSeq || !alive(s)) return;
                 s.choices.removeAllViews();
+                addNone(s);
                 List<String> all = new ArrayList<>();
                 if (cur != null && !cur.isEmpty()) all.add(cur);
                 for (String c : l) if (!all.contains(c)) all.add(c);
@@ -698,6 +734,16 @@ final class RubyFix {
         });
     }
 
+    /** 候选读音最前面的“不注音”：没选字时是整句，选了字只管选中的字；点了直接保存。这个范围里本来就没有注音时不放 */
+    private static void addNone(Panel s) {
+        boolean all = s.selStart < 0, any = false;
+        for (Furigana.Ruby r : currentRubies(s)) if (all || r.start < s.selEnd && r.end > s.selStart) any = true;
+        if (!any) return;
+        TextView b = MatchUi.pill(s.a, s.p, MatchUi.t(all ? R.string.rubyfix_none_all : R.string.rubyfix_none), false, s.p.text);
+        b.setOnClickListener(v -> commit(s, NONE));
+        MatchUi.addPill(s.a, s.choices, b);
+    }
+
     /** 和输入框内容相同的候选读音高亮 */
     private static void markChoice(Panel s, String text) {
         for (int i = 0; i < s.choices.getChildCount(); i++) {
@@ -713,11 +759,11 @@ final class RubyFix {
     }
 
     /** 所选范围现在的读音：正好有一段注音覆盖这几个字时返回它，范围由几段拼成时拼起来 */
-    private static String readingOf(String line, int start, int end) {
+    private static String readingOf(Panel s, int start, int end) {
         if (start < 0) return null;
         StringBuilder sb = new StringBuilder();
         int at = start;
-        List<Furigana.Ruby> rs = new ArrayList<>(currentRubies(line));
+        List<Furigana.Ruby> rs = new ArrayList<>(currentRubies(s));
         rs.sort((x, y) -> Integer.compare(x.start, y.start));
         for (Furigana.Ruby r : rs) {
             if (r.end <= start || r.start >= end) continue;
@@ -746,7 +792,7 @@ final class RubyFix {
         if (!had && s.field.hasFocus()) { s.field.clearFocus(); ((View) s.field.getParent()).requestFocus(); }
         drawRubies(s);
         boolean fixed = false;
-        if (any) for (Fix f : fixesFor(s.line)) if (f.start < s.selEnd && f.end > s.selStart) fixed = true;
+        for (Fix f : fixesFor(s.line)) if (any ? f.start < s.selEnd && f.end > s.selStart : f.reading.isEmpty()) fixed = true;
         s.reset.setVisibility(fixed ? View.VISIBLE : View.GONE);
     }
 
@@ -754,7 +800,7 @@ final class RubyFix {
     private static void drawRubies(Panel s) {
         if (s.rubyLayer == null) return;
         s.rubyLayer.removeAllViews();
-        List<Furigana.Ruby> rs = new ArrayList<>(currentRubies(s.line));
+        List<Furigana.Ruby> rs = new ArrayList<>(currentRubies(s));
         if (s.selStart >= 0 && s.field != null) {
             String r = Kana.toHiragana(s.field.getText().toString().trim());
             if (!r.isEmpty()) rs = overlay(rs, s.selStart, s.selEnd, r);
@@ -777,13 +823,17 @@ final class RubyFix {
         }
     }
 
-    private static void commit(Panel s, boolean reset) {
-        if (s.selStart < 0) {
+    private static final int SAVE = 0, RESET = 1, NONE = 2;
+
+    /** 没选字时：“不注音”管整句，“恢复默认”去掉这句里所有的不注音 */
+    private static void commit(Panel s, int what) {
+        final boolean whole = s.selStart < 0;
+        if (whole && what == SAVE) {
             Toast.makeText(s.a.getApplicationContext(), MatchUi.t(R.string.rubyfix_pick_kanji), Toast.LENGTH_SHORT).show();
             return;
         }
-        String r = null;
-        if (!reset) {
+        String r = what == NONE ? "" : null;
+        if (what == SAVE) {
             r = Kana.toHiragana(s.field.getText().toString().trim().replace(" ", "").replace("　", ""));
             if (r.isEmpty() || !isKana(r)) {
                 Toast.makeText(s.a.getApplicationContext(), MatchUi.t(R.string.rubyfix_bad_reading), Toast.LENGTH_SHORT).show();
@@ -793,12 +843,12 @@ final class RubyFix {
         if (s.busy) return;
         s.busy = true;
         final String reading = r;
-        final int st = s.selStart, en = s.selEnd;
+        final int st = whole ? 0 : s.selStart, en = whole ? s.line.length() : s.selEnd;
         final android.content.Context app = s.a.getApplicationContext();
         Hook.runInWorker(() -> {
             boolean ok;
             try {
-                save(s.line, st, en, reading, s.song);
+                save(s.line, st, en, reading, s.song, whole && reading == null);
                 ok = true;
             } catch (Throwable t) {
                 Log.w(Hook.TAG, "注音纠错：保存失败 " + t);
@@ -808,7 +858,7 @@ final class RubyFix {
             s.a.runOnUiThread(() -> {
                 try {
                     s.busy = false;
-                    Toast.makeText(app, MatchUi.t(!saved ? R.string.rubyfix_save_failed : reading == null ? R.string.rubyfix_reset_done : R.string.rubyfix_saved), Toast.LENGTH_SHORT).show();
+                    Toast.makeText(app, MatchUi.t(!saved ? R.string.rubyfix_save_failed : reading == null ? R.string.rubyfix_reset_done : reading.isEmpty() ? R.string.rubyfix_none_done : R.string.rubyfix_saved), Toast.LENGTH_SHORT).show();
                     if (saved && alive(s)) s.dlg.dismiss();
                 } catch (Throwable t) {
                     Log.w(Hook.TAG, "注音纠错: " + t);
@@ -818,7 +868,10 @@ final class RubyFix {
             if (saved) {
                 try {
                     if (s.title) PlayerTitle.fixChanged(s.line);
-                    else Hook.fixChanged(s.line);
+                    else {
+                        Hook.fixChanged(s.line);
+                        if (PlayerTitle.rubiesOf(s.line) != null) PlayerTitle.fixChanged(s.line); // 和歌名一模一样的一句
+                    }
                 } catch (Throwable t) {
                     Log.w(Hook.TAG, "注音纠错：刷新失败 " + t);
                 }

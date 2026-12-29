@@ -69,11 +69,20 @@ final class ControlRuby {
     private static void saveLocked(List<List<String>> songs, Map<String, List<Furigana.Ruby>> cache) {
         try {
             LinkedHashMap<String, String> merged = new LinkedHashMap<>();
+            java.util.Set<String> gone = new java.util.HashSet<>(); // 用户设成不注音的：文件里的旧读音不再保留
             for (List<String> song : songs) for (int li = 0; li < song.size(); li++) {
                 String line = song.get(li);
                 if (line.indexOf('\t') >= 0 || line.indexOf('\n') >= 0 || line.indexOf('\r') >= 0 || merged.containsKey(line)) continue;
                 List<Furigana.Ruby> rs = cache.get(line);
-                if (rs == null || rs.isEmpty()) continue;
+                if (rs == null) continue;
+                if (rs.isEmpty()) {
+                    if (RubyFix.on && !RubyFix.fixesIn(line).isEmpty()) {
+                        gone.add(line);
+                        int d = line.indexOf(" - ");
+                        if (li < 3 && d > 0) gone.add(line.substring(0, d).trim());
+                    }
+                    continue;
+                }
                 String enc = encode(rs);
                 if (enc.isEmpty()) continue;
                 String parts = encodeParts(rs);
@@ -90,6 +99,7 @@ final class ControlRuby {
                                 sub.add(new Furigana.Ruby(r.start - lead, r.end - lead, r.reading));
                         }
                         if (!sub.isEmpty()) merged.put(pure, encode(sub));
+                        else if (RubyFix.on && !RubyFix.fixesIn(line).isEmpty()) gone.add(pure);
                     }
                 }
             }
@@ -101,7 +111,7 @@ final class ControlRuby {
                     int tab = l.indexOf('\t');
                     if (tab <= 0) continue;
                     String k = l.substring(0, tab);
-                    if (!merged.containsKey(k)) merged.put(k, l.substring(tab + 1));
+                    if (!merged.containsKey(k) && !gone.contains(k)) merged.put(k, l.substring(tab + 1));
                 }
             }
             StringBuilder b = new StringBuilder();
@@ -423,12 +433,17 @@ final class ControlRuby {
 
     /** 刚注完音后，如果当前正在显示的那一句刚好有了注音，补发一次元数据让通知栏立刻刷出假名；只在注音线程调用 */
     private static void reemitCurrentIfMatched() {
+        reemitCurrent(false);
+    }
+
+    /** gone：这一句的注音刚被用户去掉，没有注音也要补发，好把旧的假名撤下来 */
+    private static void reemitCurrent(boolean gone) {
         MediaSession s = lastSession;
         MediaMetadata md = lastRawMeta;
         if (s == null || md == null) return;
         String title = md.getString(MediaMetadata.METADATA_KEY_TITLE);
         if (title == null || title.isEmpty()) return;
-        if (currentTable().get(title) == null) return; // 在注音线程里调用，可以读文件
+        if (!gone && currentTable().get(title) == null) return; // 在注音线程里调用，可以读文件
         if (mainHandler == null) mainHandler = new Handler(Looper.getMainLooper());
         mainHandler.post(() -> {
             if (lastRawMeta != md || lastSession != s) return; // 这期间已经换了一句
@@ -453,7 +468,7 @@ final class ControlRuby {
             if (Furigana.isCredit(t)) continue;
             if (!Kana.looksJapanese(t) && Kana.chineseText(t)) continue;
             need++;
-            if (m.containsKey(t)) hit++;
+            if (m.containsKey(t) || RubyFix.on && !RubyFix.fixesFor(t).isEmpty()) hit++; // 用户设成不注音的不在表里
         }
         return need > 0 && hit * 100 >= need * 85; // 至少 85% 的含汉字歌词行都在缓存里，才算整首命中
     }
@@ -535,13 +550,15 @@ final class ControlRuby {
         try {
             if (!reloading && !fileStamp().equals(tableStamp)) {
                 reloading = true;
+                boolean had = table.containsKey(title);
                 Hook.runInWorker(() -> {
+                    boolean gone = false;
                     try {
-                        currentTable();
+                        gone = had && !currentTable().containsKey(title);
                     } finally {
                         reloading = false;
                     }
-                    reemitCurrentIfMatched();
+                    reemitCurrent(gone);
                 });
             }
         } catch (Throwable ignored) {

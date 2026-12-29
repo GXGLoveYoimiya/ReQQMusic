@@ -163,7 +163,7 @@
     <string name="match_rematch">Re-match automatically ›</string>
     <string name="match_rematch_started">Re-matching with the module</string>
     <string name="pref_ruby_fix">Correct furigana</string>
-    <string name="pref_ruby_fix_summary">Long-press a line on the playback page, choose \"Fix furigana\", tap the kanji and enter the correct reading. Corrections are saved on this phone and used in the lyrics view and the media controls. Requires \"Furigana for Japanese lyrics\"</string>
+    <string name="pref_ruby_fix_summary">Long-press a line on the playback page, choose \"Fix furigana\", tap the kanji and enter the correct reading or remove the furigana. Corrections are saved on this phone and used in the lyrics view and the media controls. Requires \"Furigana for Japanese lyrics\"</string>
     <string name="rubyfix_menu_fix">Fix furigana</string>
     <string name="rubyfix_menu_poster">歌词海报</string>
     <string name="rubyfix_menu_more">More lyric options</string>
@@ -171,6 +171,9 @@
     <string name="rubyfix_hint">Tap a kanji to select it, then tap the kanji next to it to add more. Tap a kanji at either end to remove it. Then pick a reading below or enter one.</string>
     <string name="rubyfix_pick_kanji">Select the kanji to correct first</string>
     <string name="rubyfix_field_hint">Reading in kana</string>
+    <string name="rubyfix_none">No furigana</string>
+    <string name="rubyfix_none_all">No furigana for all</string>
+    <string name="rubyfix_none_done">Furigana removed</string>
     <string name="rubyfix_reset">Restore</string>
     <string name="rubyfix_cancel">Cancel</string>
     <string name="rubyfix_save">Save</string>

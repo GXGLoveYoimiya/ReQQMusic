@@ -637,8 +637,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                         for (String n : NameLookup.candidates(text.substring(dash + 3))) if (!who.contains(n)) who.add(n);
                         nameLines.add(i);
                         List<Furigana.Ruby> tl = titleLine(text, dash);
-                        Furigana.rawCache.put(text, tl);
-                        sentenceCache.put(text, RubyFix.apply(text, tl));
+                        sentenceCache.put(text, titled(text, tl));
                         done++;
                         continue;
                     }
@@ -669,8 +668,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 int dash = t.indexOf(" - ");
                 if (k >= 3 || dash <= 0 || !Furigana.rawCache.containsKey(t)) continue;
                 List<Furigana.Ruby> tl = Furigana.withSung(t, dash, Furigana.rawCache.get(t), sung);
-                Furigana.rawCache.put(t, tl);
-                sentenceCache.put(t, RubyFix.apply(t, tl));
+                sentenceCache.put(t, titled(t, tl));
             }
             currentSentences = texts;
             pushRecent(texts);
@@ -697,7 +695,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     if (gotName) for (int k : nameLines) {
                         String t = (String) lines.get(k)[0];
                         int dash = t.indexOf(" - ");
-                        sentenceCache.put(t, k < 3 && dash > 0 ? RubyFix.apply(t, Furigana.withSung(t, dash, titleLine(t, dash), sung)) : Furigana.annotate(t, null, true));
+                        sentenceCache.put(t, k < 3 && dash > 0 ? titled(t, Furigana.withSung(t, dash, titleLine(t, dash), sung)) : Furigana.annotate(t, null, true));
                     }
                     if (gotWord) for (java.util.Map.Entry<String, String> e : lineRoma.entrySet()) {
                         boolean has = false;
@@ -830,6 +828,44 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             }
             if (r != null) songRoma.put((String) lines.get(i)[0], r);
         }
+    }
+
+    /** 歌词开头“歌名 - 歌手”行的注音：记下没套用户修改的结果（改了又恢复时用），再套上用户的修改 */
+    private static List<Furigana.Ruby> titled(String line, List<Furigana.Ruby> raw) {
+        Furigana.rawCache.put(line, raw);
+        return RubyFix.apply(line, raw);
+    }
+
+    /** 第一次改这一句（或这个歌名）之前：记下现在的读音，歌词开头的“歌名 - 歌手”行也记 */
+    static void rememberRaw(String text) {
+        List<String> ls = new ArrayList<>();
+        ls.add(text);
+        for (List<String> song : recentSongs)
+            for (int i = 0; i < Math.min(3, song.size()); i++) if (isHeadOf(song.get(i), text)) ls.add(song.get(i));
+        for (String t : ls) {
+            List<Furigana.Ruby> r = sentenceCache.get(t);
+            if (r != null && !Furigana.rawCache.containsKey(t) && RubyFix.fixesIn(t).isEmpty()) Furigana.rawCache.put(t, r);
+        }
+    }
+
+    /** line 是不是这个歌名的“歌名 - 歌手”行 */
+    private static boolean isHeadOf(String line, String title) {
+        int dash = line == null ? -1 : line.indexOf(" - ");
+        if (dash <= 0) return false;
+        String head = line.substring(0, dash).trim();
+        return head.equals(title) || head.startsWith(title + " (");
+    }
+
+    /** 用户改了播放页歌名的读音：歌词开头的“歌名 - 歌手”行和播放控件跟着改。在注音线程里调用。 */
+    static void titleFixed(String title) {
+        if (sentenceCache.get(title) != null) fixChanged(title); // 歌词里也有和歌名一模一样的一句
+        for (List<String> song : recentSongs)
+            for (int i = 0; i < Math.min(3, song.size()); i++) {
+                String t = song.get(i);
+                if (!isHeadOf(t, title) || sentenceCache.get(t) == null) continue; // 后一种：没注过音的歌
+                if (Furigana.rawCache.get(t) == null) { titled(t, titleLine(t, t.indexOf(" - "))); scheduleRelease(); }
+                fixChanged(t);
+            }
     }
 
     /** 用户在“注音纠错”里改了这一句：按改后的读音重算这一句，刷新歌词页和播放控件。在注音线程里调用。 */

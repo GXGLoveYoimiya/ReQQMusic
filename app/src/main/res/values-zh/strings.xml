@@ -163,7 +163,7 @@
     <string name="match_rematch">重新自动匹配 ›</string>
     <string name="match_rematch_started">已交给模块重新匹配</string>
     <string name="pref_ruby_fix">注音纠错</string>
-    <string name="pref_ruby_fix_summary">在播放页长按一句歌词，选择“修改注音”，点选汉字后输入正确读音。修改保存在本机，歌词页和播放控件都会使用。需开启“日文歌词注音”</string>
+    <string name="pref_ruby_fix_summary">在播放页长按一句歌词，选择“修改注音”，点选汉字后输入正确读音，或设为不注音。修改保存在本机，歌词页和播放控件都会使用。需开启“日文歌词注音”</string>
     <string name="rubyfix_menu_fix">修改注音</string>
     <string name="rubyfix_menu_poster">歌词海报</string>
     <string name="rubyfix_menu_more">更多歌词功能</string>
@@ -171,6 +171,9 @@
     <string name="rubyfix_hint">点一个汉字选中它，再点紧挨着的汉字可以加进来，点选中部分两头的字可以去掉。然后从下方选择读音，或直接输入。</string>
     <string name="rubyfix_pick_kanji">请先点选要修改的汉字</string>
     <string name="rubyfix_field_hint">读音（假名）</string>
+    <string name="rubyfix_none">不注音</string>
+    <string name="rubyfix_none_all">全部不注音</string>
+    <string name="rubyfix_none_done">已设为不注音</string>
     <string name="rubyfix_reset">恢复默认</string>
     <string name="rubyfix_cancel">取消</string>
     <string name="rubyfix_save">保存</string>

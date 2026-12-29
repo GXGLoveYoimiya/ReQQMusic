@@ -408,7 +408,7 @@ final class PlayerTitle {
             if (!names.isEmpty()) Hook.lookupNames(names);
         }
         List<Furigana.Ruby> rs = cache.get(key);
-        if (rs == null && (rs = SongCache.title(key)) != null) cache.put(key, rs = RubyFix.apply(text, rs));
+        if (rs == null && ((rs = SongCache.title(key)) != null || (rs = raws.get(key)) != null)) cache.put(key, rs = RubyFix.apply(text, rs));
         if (rs != null) { apply(tv, cs, rs); return; }
         if (!pending.add(key)) return;
         final List<Furigana.Ruby> hint = title ? null : hints.get(text);
@@ -505,11 +505,22 @@ final class PlayerTitle {
         return r != null ? r : cache.get("S:" + text);
     }
 
+    /** 歌名 → 没套用户修改的读音（恢复默认时用） */
+    private static final Map<String, List<Furigana.Ruby>> raws = Collections.synchronizedMap(new java.util.HashMap<>());
+
+    static void rememberRaw(String text) {
+        for (String k : new String[]{"T:" + text, "S:" + text}) {
+            List<Furigana.Ruby> r = cache.get(k);
+            if (r != null) raws.put(k, r);
+        }
+    }
+
     /** 用户改了这段的读音：重新注音 */
     static void fixChanged(String text) {
         cache.remove("T:" + text);
         cache.remove("S:" + text);
         reapply(text);
+        Hook.titleFixed(text);
     }
 
     /** 从歌词得到了这个歌名的读音：和现在的不同就换上 */
