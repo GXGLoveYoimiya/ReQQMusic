@@ -166,6 +166,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         PlayerTitle.font = Fonts.lyricOn;
         PlayerTitle.ruby = furigana && pref(SettingsActivity.KEY_TITLE_RUBY);
         PlayerTitle.notes = prefInt(SettingsActivity.KEY_TITLE_NOTES, 0);
+        PlayerTitle.titleLang = prefInt(SettingsActivity.KEY_LYRIC_TITLE_LANG, 0);
         try { PlayerTitle.init(cl); } catch (Throwable t) { Log.w(TAG, "播放页歌名: " + t); }
         if (!furigana) { Log.i(TAG, "振假名已关闭"); return; }
         if (!skip("load")) hookLoad(cl);

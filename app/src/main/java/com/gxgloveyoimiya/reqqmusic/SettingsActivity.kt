@@ -716,6 +716,7 @@ private fun FeatureGroupPage(index: Int, prefs: SharedPreferences, enabledCount:
                             PrefSwitch(prefs, SettingsActivity.KEY_TITLE_RUBY, false, MiuixIcons.Regular.Music,
                                 R.string.pref_title_ruby, R.string.pref_title_ruby_summary, onChange)
                             TitleNotesPref(prefs)
+                            TitleLangPref(prefs)
                         }
                     }
                     item {
@@ -740,7 +741,6 @@ private fun FeatureGroupPage(index: Int, prefs: SharedPreferences, enabledCount:
                         )
                         // 只有开启“在播放控件中显示歌词”时，才显示它的附属开关
                         if (lyricTitle) {
-                            TitleLangPref(prefs)
                             PrefSwitch(prefs, SettingsActivity.KEY_LYRIC_TITLE_RUBY, false, MiuixIcons.Regular.Edit,
                                 R.string.pref_lyric_title_ruby, R.string.pref_lyric_title_ruby_summary, onChange)
                             PrefSwitch(prefs, SettingsActivity.KEY_LYRIC_TITLE_SPLIT, false, MiuixIcons.Regular.HorizontalSplit,
@@ -1194,7 +1194,7 @@ private fun TitleNotesPref(prefs: SharedPreferences) {
     )
 }
 
-/** 播放控件上的歌名显示哪种语言（顺序同 SongName 的常量） */
+/** 播放页和播放控件上的歌名显示哪种语言（顺序同 SongName 的常量） */
 @Composable
 private fun TitleLangPref(prefs: SharedPreferences) {
     var mode by remember { mutableIntStateOf(prefs.getInt(SettingsActivity.KEY_LYRIC_TITLE_LANG, 0).coerceIn(0, 3)) }

@@ -104,6 +104,11 @@ final class PlayerTitle {
                     if (k <= 2 && in != null && !(in instanceof Spanned && ((Spanned) in).getSpans(0, in.length(), Ruby.class).length > 0)) {
                         CharSequence shaped = shape(in.toString(), k == 1);
                         if (shaped != null) p.args[0] = shaped;
+                        else if (k == 1 && songLang.containsKey(in.toString())) { // 歌名就是这样，没有要挪的：去掉同名歌留下的小字（原色 (Live) → 原色）
+                            belowText.remove(in.toString());
+                            translated.remove(in.toString());
+                        }
+                        if (k == 1 && shaped != null && translated.contains(shaped.toString())) ja = false;
                     }
                     if (font) {
                         refont(tv, (CharSequence) p.args[0]);
@@ -175,6 +180,16 @@ final class PlayerTitle {
         protected boolean removeEldestEntry(Map.Entry<String, String> e) { return size() > 4000; }
     });
 
+    /** 歌名语言设置：SongName.FOLLOW / ZH / JA / EN */
+    static volatile int titleLang;
+    /** 歌名（QQ音乐 给的全文）→ 语种编号 */
+    private static final Map<String, Integer> songLang = Collections.synchronizedMap(new java.util.LinkedHashMap<String, Integer>(256, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Integer> e) { return size() > 4000; }
+    });
+    /** 按设置换成译名显示的歌名：不按日文选字体、不注音 */
+    private static final Set<String> translated = Collections.synchronizedSet(new java.util.HashSet<>());
+
     /** 界面显示歌名、歌手前都要先从 SongInfo 取文字：取的时候顺便记下这首歌的语种和歌手 */
     private static void hookSongLanguage(ClassLoader cl) {
         try {
@@ -193,6 +208,10 @@ final class PlayerTitle {
                             if (who instanceof String) songSinger.put(main(s), (String) who);
                         } catch (Throwable ignored) {
                         }
+                    }
+                    if (notes != 0 && p.method.getName().equals(Q.NAME)) try {
+                        if (!songLang.containsKey(s) || !main(s).equals(s) || Bilingual.mixed(s)) songLang.put(s, (Integer) lang.invoke(p.thisObject));
+                    } catch (Throwable ignored) {
                     }
                     if (!Kana.hasKanji(s)) return; // 只有汉字才分不清是哪国的
                     try {
@@ -413,6 +432,7 @@ final class PlayerTitle {
         int cut = text.length();
         for (int k = 0; k < text.length(); k++) if ("(（[【".indexOf(text.charAt(k)) >= 0) { cut = k; break; }
         String main = text.substring(0, cut).trim();
+        if (translated.contains(text)) return false;
         if (Kana.hasKana(main)) return true;
         if (main.isEmpty() || Kana.hasChineseOnly(main)) return false;
         int l = Fonts.langOfTitle(main);
@@ -686,6 +706,7 @@ final class PlayerTitle {
      */
     private static CharSequence shape(String text, boolean title) {
         if (!title && ruby) text = JaName.convert(text); // 菅田将晖 (すだ まさき) → 菅田将暉
+        String raw = text;
         String singers = title && notes != 0 ? songSinger.get(main(text)) : null;
         String[] two = title && notes != 0 ? Bilingual.split(text, singers) : null; // 轻涟 La vaguelette：英文挪到下面
         if (two != null) text = two[0];
@@ -699,6 +720,7 @@ final class PlayerTitle {
         android.text.SpannableStringBuilder out = new android.text.SpannableStringBuilder();
         List<Furigana.Ruby> hint = new java.util.ArrayList<>();
         List<String> under = new java.util.ArrayList<>(), nested = new java.util.ArrayList<>(); // 挪到下面一行的小字；括号里又套着的括号
+        List<String> hidden = new java.util.ArrayList<>(); // 设成“隐藏”的中文翻译
         if (two != null) under.add(two[1]);
         boolean changed = hasDash || two != null;
         int i = 0, n = text.length();
@@ -737,6 +759,7 @@ final class PlayerTitle {
                 changed = true;
             } else {
                 boolean translation = chineseNote(in);
+                if (title && translation && notes == 2) Brackets.split(in, hidden, new java.util.ArrayList<>());
                 out.delete(segEnd, out.length());
                 if (!(translation && notes == 2)) {
                     if (title) Brackets.split(in, under, nested);
@@ -759,6 +782,16 @@ final class PlayerTitle {
         while (out.length() > 0 && out.charAt(out.length() - 1) == ' ') out.delete(out.length() - 1, out.length());
         if (out.length() == 0) return null; // 整个歌名都在括号里：不动
         if (!hint.isEmpty()) hints.put(out.toString(), hint);
+        if (title && notes != 0) { // 按“歌名语言”换一种语言的名字放在大字，原名挪到下面
+            Integer lang = songLang.get(raw);
+            String want = SongName.pickName(raw, singers, titleLang, lang == null ? -1 : lang), now = out.toString();
+            boolean swap = !want.equals(now) && (under.remove(want) || hidden.remove(want));
+            if (swap) {
+                under.add(0, now);
+                out = new android.text.SpannableStringBuilder(want);
+            }
+            if (swap && !Kana.hasKana(want)) translated.add(want); else translated.remove(out.toString());
+        }
         String below = Brackets.below(under, nested, singers);
         if (!below.isEmpty()) belowText.put(out.toString(), below);
         else if (title) belowText.remove(out.toString());
