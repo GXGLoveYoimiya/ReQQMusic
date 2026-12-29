@@ -698,7 +698,7 @@ final class PlayerTitle {
         if (hasDash) { tail = dash.group(2).trim(); text = dash.group(1); }
         android.text.SpannableStringBuilder out = new android.text.SpannableStringBuilder();
         List<Furigana.Ruby> hint = new java.util.ArrayList<>();
-        List<String> under = new java.util.ArrayList<>(); // 挪到下面一行的小字
+        List<String> under = new java.util.ArrayList<>(), nested = new java.util.ArrayList<>(); // 挪到下面一行的小字；括号里又套着的括号
         if (two != null) under.add(two[1]);
         boolean changed = hasDash || two != null;
         int i = 0, n = text.length();
@@ -706,10 +706,7 @@ final class PlayerTitle {
             char c = text.charAt(i);
             int close = -1;
             char want = c == '(' ? ')' : c == '（' ? '）' : c == '【' ? '】' : c == '[' ? ']' : 0;
-            if (want != 0) for (int j = i + 1; j < n; j++) {
-                char d = text.charAt(j);
-                if (d == want || want == ')' && d == '）' || want == '）' && d == ')') { close = j; break; }
-            }
+            if (want != 0) close = Brackets.close(text, i);
             if (close < 0) { out.append(c); i++; continue; }
             String in = text.substring(i + 1, close).trim();
             int segStart = out.length();
@@ -742,7 +739,7 @@ final class PlayerTitle {
                 boolean translation = chineseNote(in);
                 out.delete(segEnd, out.length());
                 if (!(translation && notes == 2)) {
-                    if (title) under.add(in.replaceFirst("^[+＋]\\s*(?=\\S)", "")); // (+菅田将暉)：前面已有“·”隔开
+                    if (title) Brackets.split(in, under, nested);
                     else smallNote(out, in);
                 }
                 changed = true;
@@ -762,8 +759,8 @@ final class PlayerTitle {
         while (out.length() > 0 && out.charAt(out.length() - 1) == ' ') out.delete(out.length() - 1, out.length());
         if (out.length() == 0) return null; // 整个歌名都在括号里：不动
         if (!hint.isEmpty()) hints.put(out.toString(), hint);
-        if (singers != null) under.removeIf(u -> JaName.allIn(u, singers)); // (+菅田将暉)、feat. 幾田りら：下面歌手栏已经有了
-        if (!under.isEmpty()) belowText.put(out.toString(), String.join(" · ", under));
+        String below = Brackets.below(under, nested, singers);
+        if (!below.isEmpty()) belowText.put(out.toString(), below);
         else if (title) belowText.remove(out.toString());
         return out;
     }

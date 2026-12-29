@@ -68,7 +68,10 @@ final class JaName {
         return Kana.hasChineseOnly(r) ? hans : r;
     }
 
-    private static final Pattern GUEST = Pattern.compile("^(?:[+＋]|(?i:feat|ft|featuring|with)(?:\\.|(?=\\s)))\\s*");
+    private static final Pattern GUEST = Pattern.compile("^(?:[+＋]|(?i:feat|fear|ft|featuring|with)(?:\\.|(?=\\s)))\\s*"); // fear.：QQ音乐 里的错字
+
+    /** 是不是客串说明：+菅田将暉、feat. 幾田りら */
+    static boolean isGuest(String note) { return GUEST.matcher(note.trim()).find(); }
 
     /** 歌名后面的说明（+菅田将暉、feat. 幾田りら）里的人是不是全都在歌手栏里。简体、日文写法算同一个 */
     static boolean allIn(String note, String singers) {
@@ -95,7 +98,8 @@ final class JaName {
     }
 
     private static String plain(String s) {
-        return fold(s.replaceAll("[\\s　]+", "")).toLowerCase(java.util.Locale.ROOT);
+        return fold(java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC).replaceAll("[\\s。.]+", "")) // P丸様｡ = P丸様。
+                .toLowerCase(java.util.Locale.ROOT);
     }
 
     /** 都换成简体、“々”换成前一个字，用来比较（水樹奈々 → 水树奈奈） */

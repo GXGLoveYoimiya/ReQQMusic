@@ -20,7 +20,6 @@ final class SongName {
     private static final Pattern SOURCE = Pattern.compile("(?i)主题曲|插曲|片头|片尾|电视剧|动画|映画|主題歌|挿入歌|オープニング|エンディング|\\bop\\b|\\bed\\b|theme|\\bfrom\\b|\\bcv\\b|\\bprod\\b");
     /** 说明里夹着的客串：Live feat. X → Live */
     private static final Pattern WITH = Pattern.compile("\\s*\\b(?i:feat|ft|featuring)\\b.*");
-    private static final Pattern BRACKET = Pattern.compile("[(（]([^()（）]+)[)）]");
     private static final Pattern LATIN = Pattern.compile("\\p{IsLatin}"), HANGUL = Pattern.compile("\\p{IsHangul}");
 
     private SongName() {
@@ -39,16 +38,25 @@ final class SongName {
      * 翻译、读音、feat.、出处都不要：控件上放不下，对分辨版本也没用。
      */
     private static String remarks(String name) {
+        List<String> top = new ArrayList<>(), nested = new ArrayList<>();
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            int close = c == '(' || c == '（' ? Brackets.close(name, i) : -1;
+            if (close < 0) continue;
+            if (i > 0) Brackets.split(name.substring(i + 1, close), top, nested);
+            i = close;
+        }
         StringBuilder out = new StringBuilder();
-        Matcher m = BRACKET.matcher(name);
-        while (m.find()) {
-            String in = m.group(1).trim();
-            if (m.start() == 0 || !LyricTitle.NOTE.matcher(in).find() && !REMARK.matcher(in).find()) continue;
-            if (GUEST.matcher(in).matches()) continue;
+        for (String in : Brackets.versions(top, nested)) {
             if (SOURCE.matcher(in).find() && !in.contains("版") && !in.toLowerCase(java.util.Locale.ROOT).contains("ver")) continue;
             out.append(" (").append(WITH.matcher(in).replaceFirst("")).append(')');
         }
         return out.toString();
+    }
+
+    /** 是版本、出处等说明，不是译名（要先排除 feat.） */
+    static boolean isVersion(String in) {
+        return LyricTitle.NOTE.matcher(in).find() || REMARK.matcher(in).find();
     }
 
     private static String pickName(String name, String singer, int mode, int song) {
@@ -60,10 +68,10 @@ final class SongName {
         for (int i = 0; i < name.length(); i++) {
             char c = name.charAt(i);
             int close = -1;
-            if (c == '(' || c == '（') for (int j = i + 1; j < name.length(); j++) if (name.charAt(j) == ')' || name.charAt(j) == '）') { close = j; break; }
+            if (c == '(' || c == '（') close = Brackets.close(name, i);
             if (close < 0) { outer.append(c); continue; }
-            String in = name.substring(i + 1, close).trim();
-            if (!in.isEmpty() && !LyricTitle.NOTE.matcher(in).find() && !REMARK.matcher(in).find() && !GUEST.matcher(in).matches()
+            String in = Brackets.INNER.matcher(name.substring(i + 1, close)).replaceAll("").trim();
+            if (!in.isEmpty() && !LyricTitle.NOTE.matcher(in).find() && !REMARK.matcher(in).find() && !GUEST.matcher(in).matches() && !JaName.isGuest(in)
                     && !(singer != null && JaName.allIn(in, singer))) all.add(in);
             i = close;
         }
@@ -76,7 +84,7 @@ final class SongName {
             all.add(0, main);
             if (langOf(main, song == 3) == want) return main;
         }
-        for (String s : all) if (langOf(s, false) == want) return s;
+        for (String s : all) if (langOf(s, song == 3 && s.equals(main)) == want) return s;
         return plain;
     }
 

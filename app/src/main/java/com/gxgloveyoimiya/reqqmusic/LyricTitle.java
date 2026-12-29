@@ -89,7 +89,7 @@ final class LyricTitle {
             String rest = line.substring(n.length()).trim();
             // 歌名后面可能还跟着括号翻译：千本桜 (千本樱) - 初音ミク
             while (rest.startsWith("(") || rest.startsWith("（")) {
-                int c = Math.max(rest.indexOf(')'), rest.indexOf('）'));
+                int c = Brackets.close(rest, 0);
                 if (c < 0) break;
                 rest = rest.substring(c + 1).trim();
             }
@@ -125,8 +125,7 @@ final class LyricTitle {
         while (i < n) {
             char c = s.charAt(i);
             if (c == '(' || c == '（') {
-                int close = -1;
-                for (int j = i + 1; j < n; j++) if (s.charAt(j) == ')' || s.charAt(j) == '）') { close = j; break; }
+                int close = Brackets.close(s, i);
                 String in = close > i ? s.substring(i + 1, close).trim() : "";
                 if (close > i && originalName(in, out)) {
                     // 初音未来 (初音ミク)：括号里是日文原名，外面是中文译名，改成只显示原名
