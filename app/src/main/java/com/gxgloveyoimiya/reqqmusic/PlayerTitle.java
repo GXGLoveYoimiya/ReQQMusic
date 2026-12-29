@@ -336,7 +336,7 @@ final class PlayerTitle {
         boolean it = base != null && base.isItalic();
         for (int[] r : rs) {
             int l = r[2];
-            if (ja && (l == Fonts.HANS || l == Fonts.HANT) && !Kana.hasChineseOnly(cs.subSequence(r[0], r[1]).toString())) l = Fonts.JA;
+            if (ja && (l == Fonts.HANS || l == Fonts.HANT) && !Kana.chineseText(cs.subSequence(r[0], r[1]).toString())) l = Fonts.JA;
             Typeface t = Fonts.lyricTypeface(l, w, it);
             if (t != null) b.setSpan(new LangFont(t), r[0], r[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
@@ -434,7 +434,7 @@ final class PlayerTitle {
         String main = text.substring(0, cut).trim();
         if (translated.contains(text)) return false;
         if (Kana.hasKana(main)) return true;
-        if (main.isEmpty() || Kana.hasChineseOnly(main)) return false;
+        if (main.isEmpty() || Kana.chineseText(main)) return false;
         int l = Fonts.langOfTitle(main);
         if (l >= 0) return l == Fonts.JA;
         if (Boolean.TRUE.equals(songJa.get(main(text)))) return true;

@@ -112,7 +112,7 @@ final class SongName {
         if (f.find() && f.start() > 0) s = s.substring(0, f.start());
         if (Kana.hasKana(s)) return JA;
         if (HANGUL.matcher(s).find()) return KO;
-        if (Kana.hasKanji(s)) return japanese && !Kana.hasChineseOnly(s) ? JA : ZH;
+        if (Kana.hasKanji(s)) return japanese && !Kana.chineseText(s) ? JA : ZH;
         return LATIN.matcher(s).find() ? EN : NONE;
     }
 }

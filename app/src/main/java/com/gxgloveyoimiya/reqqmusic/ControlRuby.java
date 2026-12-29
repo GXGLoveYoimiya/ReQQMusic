@@ -451,7 +451,7 @@ final class ControlRuby {
             if (!Kana.hasRubyTarget(t)) continue;
             if (i < 3 && t.indexOf(" - ") > 0) continue; // 标题行可能含未查到的人名，不计入门槛
             if (Furigana.isCredit(t)) continue;
-            if (!Kana.looksJapanese(t) && Kana.hasChineseOnly(t)) continue;
+            if (!Kana.looksJapanese(t) && Kana.chineseText(t)) continue;
             need++;
             if (m.containsKey(t)) hit++;
         }
@@ -764,7 +764,7 @@ final class ControlRuby {
     static List<Segment> splitJapaneseLine(String line) {
         if (line == null || line.isEmpty()) return null;
         if (Furigana.isCredit(line)) return null;
-        if (!Kana.looksJapanese(line) && (!Kana.hasKanji(line) || Kana.hasChineseOnly(line))) return null;
+        if (!Kana.looksJapanese(line) && (!Kana.hasKanji(line) || Kana.chineseText(line))) return null;
 
         int n = line.length();
         int ts = 0, te = n;

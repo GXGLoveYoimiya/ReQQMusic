@@ -645,7 +645,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                 }
                 // 没有假名的纯汉字行：含简体专用字的当作中文跳过。
                 // 署名行除外：职务名常是简体（“词：内澤崇仁”），只标冒号后面名单里的日文人名，不受影响
-                if (!Furigana.isCredit(text) && !Kana.looksJapanese(text) && Kana.hasChineseOnly(text)) { sentenceCache.put(text, Collections.emptyList()); continue; }
+                if (!Furigana.isCredit(text) && !Kana.looksJapanese(text) && (Kana.hasChineseOnly(text) || r == null && Kana.chineseText(text))) { sentenceCache.put(text, Collections.emptyList()); continue; }
                 lineRoma.put(text, r == null ? "" : r);
                 songRoma.put(text, r == null ? "" : r);
                 int miss = Furigana.romaMismatch;
@@ -738,9 +738,11 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             char c = k < dash ? text.charAt(k) : '(';
             if ("()（）[]【】「」『』".indexOf(c) < 0) continue;
             String seg = text.substring(segStart, k);
-            if (Kana.hasKanji(seg) && !Kana.hasChineseOnly(seg)) {
+            if (Kana.hasKanji(seg) && !Kana.chineseText(seg)) {
+                // 括号里只有汉字的是译名、说明：砂の惑星 (砂之行星)
+                boolean note = segStart > 1 && "(（[【".indexOf(text.charAt(segStart - 1)) >= 0 && !Kana.hasKana(seg);
                 // 带假名，或纯汉字但没有日文里不存在的字（整首已判定为日文歌）：当作日文
-                for (Furigana.Ruby r : Furigana.annotate(seg, null, true))
+                if (!note) for (Furigana.Ruby r : Furigana.annotate(seg, null, true))
                     for (Furigana.Ruby x : Furigana.splitWords(seg, r)) out.add(new Furigana.Ruby(x.start + segStart, x.end + segStart, x.reading));
             }
             segStart = k + 1;
