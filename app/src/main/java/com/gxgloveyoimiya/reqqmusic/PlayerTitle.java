@@ -87,7 +87,11 @@ final class PlayerTitle {
                 try {
                     TextView tv = (TextView) p.thisObject;
                     int k = kind(tv);
-                    if (k == 0) return;
+                    if (k == 0) {
+                        // 列表里同名的控件：放进列表之前记下的文字（多半是空的）作废，不然过后一还原，刚设好的歌名就没了
+                        if (idKind(tv) != 0 && tv.getTag(TAG_RAW) != null) { tv.setTag(TAG_RAW, null); origFont(tv); }
+                        return;
+                    }
                     CharSequence in = (CharSequence) p.args[0];
                     boolean ja = in != null && ofJapaneseSong(in.toString(), k == 1 || k < 0 && idKind(tv) == 1);
                     // 还没放进容器（切歌时 QQ 先给新的一页设文字）：按 id 先处理好，免得先露出原字体再闪一下；
@@ -138,10 +142,8 @@ final class PlayerTitle {
                                     own.set(Boolean.TRUE);
                                     try {
                                         tv.setText((CharSequence) raw);
-                                        Typeface o = orig.get(tv);
-                                        if (ours.contains(tv.getTypeface())) tv.setTypeface(o);
                                     } finally { own.remove(); }
-                                    orig.remove(tv);
+                                    origFont(tv);
                                 }
                             } catch (Throwable e) {
                                 Log.w(Hook.TAG, "播放页歌名: " + e);
@@ -166,6 +168,14 @@ final class PlayerTitle {
             }
         });
         Log.i(Hook.TAG, "播放页歌名：已挂钩（字体 " + font + "，注音 " + ruby + "）");
+    }
+
+    /** 不是播放页的控件：字体还原 */
+    private static void origFont(TextView tv) {
+        Typeface o = orig.remove(tv);
+        if (!ours.contains(tv.getTypeface())) return;
+        own.set(Boolean.TRUE);
+        try { tv.setTypeface(o); } finally { own.remove(); }
     }
 
     /** 歌名（括号前）、歌手文字 → 是不是日语歌：QQ音乐 歌曲信息里的语种。显示之前就知道，不用等歌词 */
