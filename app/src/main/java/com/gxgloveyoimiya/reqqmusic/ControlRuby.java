@@ -1547,6 +1547,7 @@ final class ControlRuby {
                         TextView artist = ar;
                         if (artist != null) {
                             if (lyric) styleArtist(artist, mm);
+                            else levelBrackets(tv); // 还没唱到歌词：歌名一栏是歌名
                             // 下面一行“歌名 · 歌手”放不下也稍微缩小字号（只在 QQ音乐 显示歌词时）
                             if (fitUi) fitArtist(artist, lyric || (mm != null && mm.containsKey(KEY_FIT)));
                         }
@@ -1738,6 +1739,7 @@ final class ControlRuby {
             if (w >= 600) sp.setSpan(new android.text.style.TypefaceSpan(android.graphics.Typeface.create(tf, 400, false)), len, s.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             else sp.setSpan(new android.text.style.TypefaceSpan(android.graphics.Typeface.create(tf, 700, false)), 0, len, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
+        raiseBrackets(sp);
         sp.setSpan(new Styled(), 0, s.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         tv.setText(sp);
         if (!s.equals(lastStyleLog)) {
@@ -1747,6 +1749,45 @@ final class ControlRuby {
     }
 
     private static String lastStyleLog;
+
+    private static void levelBrackets(TextView tv) {
+        CharSequence t = tv.getText();
+        if (t == null || t instanceof android.text.Spanned && ((android.text.Spanned) t).getSpans(0, t.length(), Styled.class).length > 0) return;
+        android.text.SpannableString sp = new android.text.SpannableString(t.toString());
+        if (!raiseBrackets(sp)) return;
+        sp.setSpan(new Styled(), 0, sp.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        tv.setText(sp);
+    }
+
+    /** 给每个半角括号加上 Level；没有括号返回 false */
+    private static boolean raiseBrackets(android.text.SpannableString sp) {
+        String s = sp.toString();
+        boolean any = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c != '(' && c != ')') continue;
+            int close = c == '(' ? Brackets.close(s, i) : i, open = c == '(' ? i : s.lastIndexOf('(', i);
+            String in = open >= 0 && close > open ? s.substring(open, close) : s;
+            sp.setSpan(new Level(Kana.hasKanji(in) || Kana.hasKana(in) ? "国" : "E"), i, i + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            any = true;
+        }
+        return any;
+    }
+
+    /** 半角括号按 g、y 的长度往下伸，和大写字母、汉字放一起像往下坠：移到和括号里的字上下居中（不影响行高） */
+    static final class Level extends android.text.style.CharacterStyle {
+        private final String ref;
+
+        Level(String ref) { this.ref = ref; }
+
+        @Override
+        public void updateDrawState(android.text.TextPaint tp) {
+            android.graphics.Rect a = new android.graphics.Rect(), b = new android.graphics.Rect();
+            tp.getTextBounds("(", 0, 1, a);
+            tp.getTextBounds(ref, 0, 1, b);
+            tp.baselineShift += Math.round((b.top + b.bottom - a.top - a.bottom) / 2f);
+        }
+    }
 
     /** 标记：这段文字已经分开排过版（不改任何外观） */
     static final class Styled extends android.text.style.CharacterStyle {
