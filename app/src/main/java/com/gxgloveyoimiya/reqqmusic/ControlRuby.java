@@ -546,7 +546,9 @@ final class ControlRuby {
             }
         } catch (Throwable ignored) {
         }
-        return table.get(title);
+        String enc = table.get(title);
+        int note = enc == null ? title.indexOf(" (") : -1; // 原色 (1st Take Ver.)：注音按括号前面的歌名查
+        return note > 0 ? table.get(title.substring(0, note)) : enc;
     }
 
     // ---------------- 2.5 通知栏日文/英文长句均匀拆分为多段 ----------------

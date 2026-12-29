@@ -40,7 +40,7 @@ public final class Kana {
     /**
      * 把日文里的半角数字换成全角（逐字替换，长度不变，注音位置照用）：歌词里 1人、3回目 这类写法很常见，
      * 词典会把半角数字单独切开，后面的量词就读错（1人 → 人 にん）。
-     * 挨着英文字母的（mp3、B2B、Love2U）和时间（12:30）不是按日文读的，保持原样。
+     * 挨着英文字母的（mp3、B2B、Love2U）、英文短语里的（5 Days、Route 66）和时间（12:30）不是按日文读的，保持原样。
      */
     public static String widenDigits(String s) {
         char[] out = null;
@@ -51,11 +51,29 @@ public final class Kana {
             while (i < n && (isAsciiDigit(s.charAt(i))
                     || ((s.charAt(i) == ',' || s.charAt(i) == '.') && i + 1 < n && isAsciiDigit(s.charAt(i + 1))))) i++;
             char before = a > 0 ? s.charAt(a - 1) : ' ', after = i < n ? s.charAt(i) : ' ';
-            if (isAsciiLetter(before) || isAsciiLetter(after) || before == ':' || after == ':') continue;
+            if (isAsciiLetter(before) || isAsciiLetter(after) || before == ':' || after == ':' || englishNumber(s, a, i)) continue;
             if (out == null) out = s.toCharArray();
             for (int k = a; k < i; k++) if (isAsciiDigit(out[k])) out[k] = (char) (out[k] - '0' + '０');
         }
         return out == null ? s : new String(out);
+    }
+
+    /**
+     * s[a,b) 这串数字是不是英文短语里的：后面隔着空格是英文词（5 Days、1, 2, 3 GO），
+     * 或前面是英文词、后面没有紧跟日文（Route 66、No. 1）。紧挨着汉字的（第5、3回目）按日文读。
+     */
+    static boolean englishNumber(String s, int a, int b) {
+        if (a > 0 && isKanji(s.charAt(a - 1)) || b < s.length() && (isKanji(s.charAt(b)) || isKana(s.charAt(b)))) return false;
+        int i = b, j = a - 1;
+        while (i < s.length() && numberGap(s.charAt(i))) i++;
+        if (i < s.length() && isAsciiLetter(s.charAt(i))) return true;
+        while (j >= 0 && numberGap(s.charAt(j))) j--;
+        return j >= 0 && isAsciiLetter(s.charAt(j));
+    }
+
+    /** 数字和英文词之间可以隔着的字符（含同一串里的别的数字） */
+    private static boolean numberGap(char c) {
+        return c == ' ' || c == '\u3000' || c == ',' || c == '.' || c == '-' || c == '\'' || c == '#' || c == '&' || isAsciiDigit(c) || isWideDigit(c);
     }
 
     public static boolean hasKana(CharSequence s) {

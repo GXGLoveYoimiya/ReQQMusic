@@ -872,6 +872,7 @@ public final class Furigana {
             String surface = t.getSurface();
             if (!Kana.hasKanji(surface)) continue;
             String reading = OVERRIDE.containsKey(surface) ? OVERRIDE.get(surface) : contextReading(tokens, ti, reading(t));
+            if (surface.equals("何時") && ti > 0 && tokens.get(ti - 1).getSurface().equals("今")) reading = "ナンジ"; // 今何時
             if (reading == null || reading.equals("*") || reading.isEmpty()) {
                 // 词典里没有读音的字（随 に → まにまに）：有罗马音时先占个空位，让罗马音对齐时把读音补出来；
                 // 对不上就在下面去掉，照旧不标
@@ -1267,6 +1268,8 @@ public final class Furigana {
         if (!allKanji(t.getSurface())) return false;
         String p1 = t.getPartOfSpeechLevel1();
         if ("代名詞".equals(p1) && !t.getSurface().equals("何")) return false; // 僕、君、私 总是单独的词（今｜僕の）
+        // 今｜何してるの：何 后面没有紧跟汉字（何回、何色）时也是单独的词
+        if (t.getSurface().equals("何") && (i + 1 >= tokens.size() || !Kana.isKanji(tokens.get(i + 1).getSurface().charAt(0)))) return false;
         if (!("動詞".equals(p1) || "形容詞".equals(p1)) || i + 1 >= tokens.size()) return true;
         Token n = tokens.get(i + 1);
         if (n.getPosition() != t.getPosition() + t.getSurface().length()) return true;

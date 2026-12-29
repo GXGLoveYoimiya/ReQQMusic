@@ -56,7 +56,7 @@ final class Numbers {
             int b = i;
             // 时间（１２：３０）不按数值读：时、分要另加量词，硬标 じゅうに／さんじゅう 反而误导
             char prev = a > 0 ? line.charAt(a - 1) : 0, next = b < n ? line.charAt(b) : 0;
-            if (prev == ':' || prev == '：' || next == ':' || next == '：') continue;
+            if (prev == ':' || prev == '：' || next == ':' || next == '：' || Kana.englishNumber(line, a, b)) continue;
             boolean covered = false;
             for (Furigana.Ruby r : rubies) if (r.start < b && r.end > a) { covered = true; break; }
             if (covered) continue;

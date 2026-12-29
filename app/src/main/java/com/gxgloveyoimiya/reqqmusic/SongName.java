@@ -14,7 +14,13 @@ final class SongName {
     private static final Pattern FEAT = Pattern.compile("\\s+(?i:feat\\.|ft\\.|featuring)\\s*(?=\\S)");
     private static final Pattern GUEST = Pattern.compile("^(?:[+＋]|(?i:feat|ft|featuring|with)\\b).*");
     /** 括号里是这些的是说明，不是歌名 */
-    private static final Pattern REMARK = Pattern.compile("^(?:中文|英文|日文|韩文|国语|粤语|日语|英语|韩语)$|原声|独唱|合唱|加速|降调|升调|片段|安可|节选|完整|男声|女声|清唱|钢琴|吉他|管弦|低音|慢速|序曲|昼间|夜间");
+    private static final Pattern REMARK = Pattern.compile("^(?:中文|英文|日文|韩文|国语|粤语|日语|英语|韩语)$|原声|独唱|合唱|加速|降调|升调|片段|安可|节选|完整|男声|女声|清唱|钢琴|吉他|管弦|低音|慢速|序曲|昼间|夜间"
+            + "|(?i:first take|1st take|sped up|slowed|reverb|reprise|unplugged|orchestra|extended|radio edit|\\b(?:part|pt)\\b\\.? ?\\d)|^(?:19|20)\\d\\d$");
+    /** 出处、制作说明（电视剧《…》主题曲、CV、Prod.）：占地方又分不出版本，不显示 */
+    private static final Pattern SOURCE = Pattern.compile("(?i)主题曲|插曲|片头|片尾|电视剧|动画|映画|主題歌|挿入歌|オープニング|エンディング|\\bop\\b|\\bed\\b|theme|\\bfrom\\b|\\bcv\\b|\\bprod\\b");
+    /** 说明里夹着的客串：Live feat. X → Live */
+    private static final Pattern WITH = Pattern.compile("\\s*\\b(?i:feat|ft|featuring)\\b.*");
+    private static final Pattern BRACKET = Pattern.compile("[(（]([^()（）]+)[)）]");
     private static final Pattern LATIN = Pattern.compile("\\p{IsLatin}"), HANGUL = Pattern.compile("\\p{IsHangul}");
 
     private SongName() {
@@ -25,7 +31,27 @@ final class SongName {
      * 没有想要的那种语言的名字时，显示原名。纯音乐没有演唱语言：中外文对照的显示中文，其余显示原名。
      */
     static String pick(String name, String singer, int mode, int song) {
-        if (name == null) return null;
+        return name == null ? null : pickName(name, singer, mode, song) + remarks(name);
+    }
+
+    /**
+     * 歌名后面括号里的版本等说明，原样接在选出的歌名后面：原色 和 原色 (1st Take Ver.) 要分得出来。
+     * 翻译、读音、feat.、出处都不要：控件上放不下，对分辨版本也没用。
+     */
+    private static String remarks(String name) {
+        StringBuilder out = new StringBuilder();
+        Matcher m = BRACKET.matcher(name);
+        while (m.find()) {
+            String in = m.group(1).trim();
+            if (m.start() == 0 || !LyricTitle.NOTE.matcher(in).find() && !REMARK.matcher(in).find()) continue;
+            if (GUEST.matcher(in).matches()) continue;
+            if (SOURCE.matcher(in).find() && !in.contains("版") && !in.toLowerCase(java.util.Locale.ROOT).contains("ver")) continue;
+            out.append(" (").append(WITH.matcher(in).replaceFirst("")).append(')');
+        }
+        return out.toString();
+    }
+
+    private static String pickName(String name, String singer, int mode, int song) {
         String plain = original(name, singer);
         int want = mode != FOLLOW ? mode : song >= 0 && song <= 2 ? ZH : song == 3 ? JA : song == 4 ? KO : song == 5 || song == 6 || song >= 10 ? EN : NONE;
         if (want == NONE) return plain;
@@ -41,7 +67,7 @@ final class SongName {
                     && !(singer != null && JaName.allIn(in, singer))) all.add(in);
             i = close;
         }
-        String main = noGuest(outer.toString().replaceAll("\\s{2,}", " ").trim(), singer);
+        String main = noGuest(outer.toString().replaceAll("\\s{2,}", " ").trim());
         String[] two = Bilingual.split(main, singer);
         if (two != null) {
             all.add(0, two[0].trim());
@@ -58,13 +84,13 @@ final class SongName {
     private static String original(String name, String singer) {
         String s = LyricTitle.trimNotes(name);
         String[] two = Bilingual.split(s, singer);
-        return noGuest(two != null ? two[0].trim() : s, singer);
+        return noGuest(two != null ? two[0].trim() : s);
     }
 
-    /** 没加括号的 feat. 和歌手栏重复时去掉 */
-    private static String noGuest(String s, String singer) {
+    /** 去掉没加括号的 feat. */
+    private static String noGuest(String s) {
         Matcher f = FEAT.matcher(s);
-        return singer != null && f.find() && f.start() > 0 && JaName.allIn(s.substring(f.start()), singer) ? s.substring(0, f.start()).trim() : s;
+        return f.find() && f.start() > 0 ? s.substring(0, f.start()).trim() : s;
     }
 
     /** japanese：日语歌的歌名只有汉字时算日文（残響散歌），除非带简体字 */
