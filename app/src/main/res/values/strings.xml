@@ -86,7 +86,7 @@
     <string name="pref_lyric_title">Show lyrics in media controls</string>
     <string name="pref_lyric_title_summary">Shows lyrics line by line in the media controls on the notification shade and lock screen, even without Bluetooth (using QQ Music\'s Bluetooth lyrics). While on, the artist line shows \"Title · Artist\"</string>
     <string name="pref_title_lang">Title language in media controls</string>
-    <string name="pref_title_lang_summary">Which name to show when a title has several languages, such as \"野火 Wildfire\" or \"夜に駆ける (向夜晚奔去)\". \"Match the song\" uses the language the song is sung in; instrumentals prefer the Chinese name. If there is no name in the chosen language, the original title is shown. Takes effect after restarting QQ Music</string>
+    <string name="pref_title_lang_summary">Which name to show when a title has several languages, such as \"野火 Wildfire\". \"Match the song\" uses the language it is sung in; instrumentals prefer the Chinese name. If the chosen language is missing, the original title is shown. Takes effect after restarting QQ Music</string>
     <string name="title_lang_song">Match the song</string>
     <string name="title_lang_zh">Chinese</string>
     <string name="title_lang_ja">Japanese</string>

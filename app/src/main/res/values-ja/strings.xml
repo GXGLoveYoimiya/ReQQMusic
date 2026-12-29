@@ -86,7 +86,7 @@
     <string name="pref_lyric_title">再生コントロールに歌詞を表示</string>
     <string name="pref_lyric_title_summary">Bluetooth に接続していなくても、通知パネルとロック画面の再生コントロールに歌詞を 1 行ずつ表示します（QQ音楽 の Bluetooth 歌詞を使用）。オンの間、アーティスト欄は「曲名 · アーティスト」と表示されます</string>
     <string name="pref_title_lang">再生コントロールの曲名の言語</string>
-    <string name="pref_title_lang_summary">「野火 Wildfire」「夜に駆ける (向夜晚奔去)」のように曲名が複数の言語で書かれているとき、どれを表示するかを選びます。「曲の言語に従う」では歌われている言語で表示し、インストゥルメンタルは中国語名を優先します。選んだ言語の曲名がない場合は元の曲名を表示します。QQ音楽 の再起動後に反映されます</string>
+    <string name="pref_title_lang_summary">「野火 Wildfire」のように曲名が複数の言語で書かれているとき、どれを表示するかを選びます。「曲の言語に従う」では歌われている言語で表示し、インストゥルメンタルは中国語名を優先します。選んだ言語がない場合は元の曲名を表示します。QQ音楽 の再起動後に反映されます</string>
     <string name="title_lang_song">曲の言語に従う</string>
     <string name="title_lang_zh">中国語</string>
     <string name="title_lang_ja">日本語</string>
