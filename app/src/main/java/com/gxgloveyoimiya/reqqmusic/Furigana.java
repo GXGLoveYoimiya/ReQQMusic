@@ -872,7 +872,7 @@ public final class Furigana {
             String surface = t.getSurface();
             if (!Kana.hasKanji(surface)) continue;
             String reading = OVERRIDE.containsKey(surface) ? OVERRIDE.get(surface) : contextReading(tokens, ti, reading(t));
-            if (surface.equals("何時") && ti > 0 && tokens.get(ti - 1).getSurface().equals("今")) reading = "ナンジ"; // 今何時
+            if (surface.equals("何時") && clockTime(line, t.getPosition())) reading = "ナンジ"; // 今何時
             if (reading == null || reading.equals("*") || reading.isEmpty()) {
                 // 词典里没有读音的字（随 に → まにまに）：有罗马音时先占个空位，让罗马音对齐时把读音补出来；
                 // 对不上就在下面去掉，照旧不标
@@ -1187,6 +1187,7 @@ public final class Furigana {
                 // 前后紧挨着汉字时可能是更长的词的一部分，不套；但分词结果在这两处正好断开（八千代｜超えて）时照套
                 if (at > 0 && Kana.isKanji(line.charAt(at - 1)) && !tokenEdge(tokens, at)
                         || at + k.length() < line.length() && Kana.isKanji(line.charAt(at + k.length())) && !tokenEdge(tokens, at + k.length())) continue;
+                if (k.equals("何時") && clockTime(line, at)) continue;
                 final int a = at, b = at + k.length();
                 rubies.removeIf(r -> r.start < b && r.end > a);
                 split(k, e.getValue(), a, rubies);
@@ -1195,6 +1196,11 @@ public final class Furigana {
         }
         if (!spans.isEmpty()) rubies.sort((x, y) -> x.start - y.start);
         return spans;
+    }
+
+    /** at 处的 何時 是问钟点、时长（今何時、何時間、何時何分）：なんじ，不是 いつ */
+    private static boolean clockTime(String line, int at) {
+        return line.startsWith("今", at - 1) || line.startsWith("間", at + 2) || line.startsWith("何分", at + 2);
     }
 
     /** 分词结果里 pos 处是不是两个词的分界 */
