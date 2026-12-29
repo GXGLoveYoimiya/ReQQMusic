@@ -753,11 +753,6 @@ final class RubyFix {
         }
     }
 
-    private static boolean isRunOfKanji(String line, int from, int to) {
-        for (int i = from; i < to; i++) if (!isKanji(line.charAt(i))) return false;
-        return true;
-    }
-
     /** 所选范围现在的读音：正好有一段注音覆盖这几个字时返回它，范围由几段拼成时拼起来 */
     private static String readingOf(Panel s, int start, int end) {
         if (start < 0) return null;

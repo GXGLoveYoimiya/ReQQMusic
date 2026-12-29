@@ -121,6 +121,16 @@ final class NameLookup {
         return got;
     }
 
+    /** 这些词都有结果了：查到了读音，或确实查过、查不到 */
+    static boolean settled(List<String> words) {
+        load();
+        for (String w : words) {
+            Long t = missed.get(w);
+            if (!Furigana.knowsName(w) && (t == null || System.currentTimeMillis() - t >= RETRY_MS)) return false;
+        }
+        return true;
+    }
+
     // ---------------- 各个来源 ----------------
 
     private static final Pattern KANA = Pattern.compile("^[\\u3041-\\u3096\\u30a1-\\u30fa\\u30fc・ 　]+$");

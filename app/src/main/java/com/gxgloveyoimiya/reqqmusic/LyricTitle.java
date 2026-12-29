@@ -115,8 +115,7 @@ final class LyricTitle {
             + "版|ver|バージョン|ライブ|カバー|弾き語り|主題歌|挿入歌|劇場|映画|现场|伴奏|翻唱|纯音乐|电视剧|动画|主题曲|插曲|片头|片尾|オープニング|エンディング)");
 
     /**
-     * 去掉括号里的翻译和读音：全是假名（读音）、全是汉字（中文翻译）、全是韩文，
-     * 或外面不是拉丁字母而括号里全是拉丁字母（人名转写）。带说明词的一律保留。
+     * 去掉括号和里面的翻译、读音、说明。中文译名后面的括号里是日文原名时（初音未来 (初音ミク)），只留原名。
      */
     static String trimNotes(String s) {
         if (s == null || (s.indexOf('(') < 0 && s.indexOf('（') < 0)) return s;
@@ -137,11 +136,6 @@ final class LyricTitle {
                     continue;
                 }
                 if (close > i) { // 控件上不出现括号（翻译、说明、别名都不显示）
-                    while (out.length() > 0 && out.charAt(out.length() - 1) == ' ') out.setLength(out.length() - 1);
-                    i = close + 1;
-                    continue;
-                }
-                if (close > i && dropNote(in, out)) {
                     while (out.length() > 0 && out.charAt(out.length() - 1) == ' ') out.setLength(out.length() - 1);
                     i = close + 1;
                     continue;
@@ -167,34 +161,6 @@ final class LyricTitle {
         if (in.isEmpty() || NOTE.matcher(in).find() || !Kana.hasKana(in) || !Kana.hasKanji(in)) return false;
         String seg = out.subSequence(segmentStart(out), out.length()).toString().trim();
         return !seg.isEmpty() && Kana.hasKanji(seg) && !Kana.hasKana(seg);
-    }
-
-    private static boolean dropNote(String in, CharSequence before) {
-        if (in.isEmpty() || NOTE.matcher(in).find()) return false;
-        boolean kana = false, han = false, latin = false, hangul = false, other = false;
-        for (int k = 0; k < in.length(); k++) {
-            char ch = in.charAt(k);
-            Character.UnicodeBlock b = Character.UnicodeBlock.of(ch);
-            if (ch == ' ' || ch == '・' || ch == '·' || ch == 'ー' || ch == '.' || ch == '\'' || ch == '-' || ch == '/' || ch == '&' || ch == ',' || ch == '、') continue;
-            if (b == Character.UnicodeBlock.HIRAGANA || b == Character.UnicodeBlock.KATAKANA || b == Character.UnicodeBlock.KATAKANA_PHONETIC_EXTENSIONS) kana = true;
-            else if (b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS || b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A || ch == '々') han = true;
-            else if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) latin = true;
-            else if (b == Character.UnicodeBlock.HANGUL_SYLLABLES) hangul = true;
-            else if (Character.isLetter(ch)) other = true; // 别的文字（标点、～、！之类不算）
-        }
-        if (other) return false;
-        if (kana && !han && !latin && !hangul) return true;          // 读音：(ヨアソビ)
-        if (han && !kana && !latin && !hangul) return true;          // 中文翻译：(偶像)、(织部里沙)
-        if (hangul && !kana && !han && !latin) return true;          // 韩文
-        if (latin && !kana && !han && !hangul) {                     // 转写：필릭스 (Felix)；外面也是拉丁字母就保留
-            for (int k = 0; k < before.length(); k++) {
-                char ch = before.charAt(before.length() - 1 - k);
-                if (ch == '-' || ch == '/') break;
-                if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) return false;
-            }
-            return true;
-        }
-        return false;
     }
 
     /** 先试 Q 里的已知类名；QQ音乐 更新后混淆名变了，就在同一个包里按特征找 */

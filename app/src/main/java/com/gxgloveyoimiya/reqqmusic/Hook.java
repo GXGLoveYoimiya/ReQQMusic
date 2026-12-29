@@ -39,9 +39,13 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
     /** 注音字号相对正文的比例。 */
     static final float RUBY_SCALE = 0.5f;
 
+    /** 后台线程出了意料之外的错只记日志：不处理的话整个 QQ音乐 会跟着闪退 */
+    private static final Thread.UncaughtExceptionHandler LOG_ONLY = (t, e) -> Log.e(TAG, "后台任务出错（" + t.getName() + "）", e);
+
     static final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "ReQQMusic");
         t.setPriority(Thread.MIN_PRIORITY);
+        t.setUncaughtExceptionHandler(LOG_ONLY);
         return t;
     });
 
@@ -492,8 +496,14 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
                     songPending = false;
                     lineCache.clear();
                     refreshLyrics();
-                    // 存进按歌的缓存（共享缓存只留最近的一部分）；缺的行这次没有，存下后下次读到的也没有，显示时照样按需补算
-                    worker.execute(() -> SongCache.save(lines, romaLines, true, sentenceCache));
+                    // 没有按歌的缓存，说明还有词没查过读音（当时没网），或缓存被清掉了：先用着这份，稍后在后台重算、补查，查清了才存
+                    if (main == null) main = new android.os.Handler(android.os.Looper.getMainLooper());
+                    main.postDelayed(() -> worker.execute(() -> {
+                        if (currentSentences != cachedTexts || SongCache.has(lines, romaLines)) return; // 已经换歌，或播放进程刚算好
+                        annotateSong(lines, romaLines);
+                        refreshLyrics();
+                        scheduleRelease();
+                    }), SONG_START_DELAY_MS);
                     Log.i(TAG, "命中共享注音缓存：" + cachedTexts.size() + " 句，首句：" + cachedTexts.get(0));
                     return;
                 }
@@ -674,41 +684,23 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             pushRecent(texts);
             headerTitle(texts);
             if (controlRuby && jp) ControlRuby.save(recentSongs, sentenceCache);
-            SongCache.save(lines, roma, jp, sentenceCache);
-            lineCache.clear();
             final List<String> words = new ArrayList<>(Furigana.pendingWords.get());
             Furigana.pendingWords.get().clear();
+            // 有词还没查过读音：等查完再存。先存下的话，这次没网，以后放这首歌都直接用缓存，再也不会去查
+            final boolean settled = NameLookup.settled(words);
+            if (settled) SongCache.save(lines, roma, jp, sentenceCache);
+            lineCache.clear();
             if (!who.isEmpty() || !words.isEmpty()) {
                 final List<String> mine = texts;
                 lookup.execute(() -> {
-                    boolean gotName = !who.isEmpty() && NameLookup.resolve(who);
+                    // 先查词：コトバンク 国内连得上，很快就有结果；查人名要试好几个来源，连不上的每个要白等十来秒
                     // 词典不认识、又没有罗马音可核对的词（如“銀花”），去コトバンク查读音
                     boolean gotWord = !words.isEmpty() && NameLookup.resolveWords(words);
-                    if (gotName) PlayerTitle.namesFound();
-                    if (!(gotName || gotWord)) return;
-                    // 查到后回到注音线程重算：和整首注音用同一个线程，不会两边同时占着词典，用完也会按时释放。
-                    // 只要这首歌还在最近加载的几份歌词里就重算（QQ音乐加载完原文后常紧接着加载别的歌词）
-                    worker.execute(() -> {
-                    boolean live = false;
-                    for (List<String> x : recentSongs) if (x == mine) live = true;
-                    if (!live) return;
-                    if (gotName) for (int k : nameLines) {
-                        String t = (String) lines.get(k)[0];
-                        int dash = t.indexOf(" - ");
-                        sentenceCache.put(t, k < 3 && dash > 0 ? titled(t, Furigana.withSung(t, dash, titleLine(t, dash), sung)) : Furigana.annotate(t, null, true));
-                    }
-                    if (gotWord) for (java.util.Map.Entry<String, String> e : lineRoma.entrySet()) {
-                        boolean has = false;
-                        for (String w : words) if (e.getKey().contains(w)) has = true;
-                        if (has) sentenceCache.put(e.getKey(), Furigana.annotate(e.getKey(), e.getValue().isEmpty() ? null : e.getValue(), true));
-                    }
-                    Furigana.pendingWords.get().clear();
-                    lineCache.clear();
-                    if (controlRuby) ControlRuby.save(recentSongs, sentenceCache);
-                    SongCache.save(lines, roma, true, sentenceCache);
-                    refreshLyrics();
-                    scheduleRelease();
-                    });
+                    boolean known = NameLookup.settled(words);
+                    if (gotWord || !settled && known) recompute(lines, roma, jp, mine, nameLines, lineRoma, words, sung, false, gotWord, known);
+                    if (who.isEmpty() || !NameLookup.resolve(who)) return;
+                    PlayerTitle.namesFound();
+                    recompute(lines, roma, jp, mine, nameLines, lineRoma, words, sung, true, false, known);
                 });
             }
             Log.i(TAG, (jp ? "日文歌（" : "非日文歌（") + kana + "/" + cjk + " 行带假名）首句：" + texts.get(0));
@@ -718,10 +710,42 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         }
     }
 
+    /**
+     * 查到读音后回到注音线程重算：和整首注音用同一个线程，不会两边同时占着词典，用完也会按时释放。
+     * 只要这首歌还在最近加载的几份歌词里就重算（QQ音乐加载完原文后常紧接着加载别的歌词）。
+     * done：歌词里的词都查清了，可以存进按歌的缓存
+     */
+    private static void recompute(List<Object[]> lines, List<Object[]> roma, boolean jp, List<String> mine, List<Integer> nameLines, java.util.Map<String, String> lineRoma,
+                                  List<String> words, java.util.Map<String, String> sung, boolean gotName, boolean gotWord, boolean done) {
+        worker.execute(() -> {
+            boolean live = false;
+            for (List<String> x : recentSongs) if (x == mine) live = true;
+            if (!live) return;
+            if (gotName) for (int k : nameLines) {
+                String t = (String) lines.get(k)[0];
+                int dash = t.indexOf(" - ");
+                sentenceCache.put(t, k < 3 && dash > 0 ? titled(t, Furigana.withSung(t, dash, titleLine(t, dash), sung)) : Furigana.annotate(t, null, true));
+            }
+            if (gotWord) for (java.util.Map.Entry<String, String> e : lineRoma.entrySet()) {
+                boolean has = false;
+                for (String w : words) if (e.getKey().contains(w)) has = true;
+                if (has) sentenceCache.put(e.getKey(), Furigana.annotate(e.getKey(), e.getValue().isEmpty() ? null : e.getValue(), true));
+            }
+            Furigana.pendingWords.get().clear();
+            lineCache.clear();
+            if (controlRuby && jp) ControlRuby.save(recentSongs, sentenceCache);
+            if (done) SongCache.save(lines, roma, jp, sentenceCache);
+            if (!(gotName || gotWord)) return; // 都查过了、没有新读音：只补存缓存
+            refreshLyrics();
+            scheduleRelease();
+        });
+    }
+
     /** 现场查人名读音用的单独线程（联网慢，不挡注音）。 */
     private static final java.util.concurrent.ExecutorService lookup = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
         // 联网查读音：低优先级、守护线程，不和界面抢 CPU，也不拖住进程退出
         Thread t = new Thread(r, "ReQQMusic-lookup");
+        t.setUncaughtExceptionHandler(LOG_ONLY);
         t.setPriority(Thread.MIN_PRIORITY);
         t.setDaemon(true);
         return t;

@@ -101,7 +101,6 @@ final class WordWrap {
         return out.toArray(new String[0]);
     }
 
-    /** 注音算好后：之前折行把注音词拆开了的句子，用当初的参数重新折一次（在主线程） */
     /** 换了歌词字体：所有句子按新字体重新折行 */
     static void rewrapAll() {
         if (sentenceWrap == null) return;
@@ -112,6 +111,7 @@ final class WordWrap {
         }
     }
 
+    /** 注音算好后：之前折行把注音词拆开了的句子，用当初的参数重新折一次（在主线程） */
     static void rewrapSplitWords() {
         if (sentenceWrap == null) return;
         List<Map.Entry<Object, Object[]>> list;

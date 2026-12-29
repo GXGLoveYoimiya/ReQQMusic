@@ -162,7 +162,7 @@ final class FontPick {
         Fonts.lyric[lang] = spec;
         try { WordWrap.rewrapAll(); } catch (Throwable t) { Log.w(Hook.TAG, "歌词字体：重新排版 " + t); }
         Hook.refreshLyrics();
-        PlayerTitle.refresh();
+        PlayerTitle.fontChanged();
         try {
             Intent i = new Intent(ACTION)
                     .setClassName(BuildConfig.APPLICATION_ID, BuildConfig.APPLICATION_ID + ".FontReceiver")

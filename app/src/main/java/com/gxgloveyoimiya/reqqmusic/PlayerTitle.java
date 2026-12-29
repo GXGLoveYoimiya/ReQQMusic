@@ -363,7 +363,35 @@ final class PlayerTitle {
         try { tv.setTypeface(t); } finally { own.remove(); }
     }
 
-    /** 歌的语言判断出来（或换了歌词字体）后：当前显示的歌名重新选字体、重新注音 */
+    /** 在长按菜单里换了歌词字体：当前显示的歌名、歌手里每段文字的字体也跟着换（refresh 只换整个控件的） */
+    static void fontChanged() {
+        refresh();
+        if (!font) return;
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            List<TextView> vs;
+            synchronized (titles) { vs = new java.util.ArrayList<>(titles.keySet()); }
+            for (TextView tv : vs) {
+                try {
+                    CharSequence cs = tv.getText();
+                    boolean title = Boolean.TRUE.equals(titles.get(tv));
+                    if (!tv.isAttachedToWindow() || cs == null || cs.length() == 0) continue;
+                    boolean ja = !translated.contains(cs.toString()) && ofJapaneseSong(cs.toString(), title);
+                    SpannableString ss = new SpannableString(byLang(cs, orig.get(tv), title ? baseSize(tv) : 0, ja));
+                    for (Ruby r : ss.getSpans(0, ss.length(), Ruby.class)) jaFont(ss, ss.getSpanStart(r), ss.getSpanEnd(r));
+                    own.set(Boolean.TRUE);
+                    try { tv.setText(ss); } finally { own.remove(); }
+                    if (title) fit(tv);
+                    if (ss.getSpans(0, ss.length(), Ruby.class).length > 0) lift(tv, true);
+                    if (tv.getTag(TAG_BELOW) instanceof Below) { ((Below) tv.getTag(TAG_BELOW)).cached = null; tv.invalidate(); }
+                    align(tv);
+                } catch (Throwable e) {
+                    Log.w(Hook.TAG, "播放页歌名: " + e);
+                }
+            }
+        });
+    }
+
+    /** 歌的语言判断出来后：当前显示的歌名重新选字体、重新注音 */
     static void refresh() {
         if (!font && !ruby && notes == 0) return;
         android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -430,6 +458,15 @@ final class PlayerTitle {
             tv.post(() -> {
                 CharSequence now = tv.getText();
                 if (now != null && now.toString().equals(text)) apply(tv, now, fr);
+            });
+            // 封面页和歌词页上写着同样文字的另一个控件：它来的时候这边正在算，没有另外排队
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                List<TextView> vs;
+                synchronized (titles) { vs = new java.util.ArrayList<>(titles.keySet()); }
+                for (TextView o : vs) {
+                    CharSequence now = o.getText();
+                    if (o != tv && now != null && now.toString().equals(text) && Boolean.valueOf(title).equals(titles.get(o))) annotate(o, title);
+                }
             });
         });
     }
@@ -569,7 +606,6 @@ final class PlayerTitle {
 
     private static volatile java.lang.ref.WeakReference<TextView> pressed;
     private static volatile long pressedAt;
-    private static boolean loggedPopup;
 
     /**
      * 长按歌名、歌手时 QQ音乐 弹出“复制歌名 / 相似歌曲”小菜单：在里面加一项“修改注音”。
@@ -954,13 +990,6 @@ final class PlayerTitle {
      * 加一个透明、半径等于注音高度的阴影，注音就能画到控件上方；上级容器也不裁剪。
      */
     private static void lift(TextView tv, boolean on) {
-        // 旧版本用负的上边距抵消行高，还原
-        Object tag = tv.getTag(TAG_BASE);
-        if (tag instanceof Integer && tv.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
-            android.view.ViewGroup.MarginLayoutParams lp = (android.view.ViewGroup.MarginLayoutParams) tv.getLayoutParams();
-            tv.setTag(TAG_BASE, null);
-            if (lp.topMargin != (Integer) tag) { lp.topMargin = (Integer) tag; tv.setLayoutParams(lp); }
-        }
         int need = 0;
         if (on) {
             CharSequence t = tv.getText();
@@ -1120,8 +1149,6 @@ final class PlayerTitle {
 
     /** 我们加的透明阴影（放宽绘制范围用）的 tag key */
     private static final int TAG_SHADOW = 0x7e5a1705;
-    /** 旧版本记原来上边距用的 tag key（应用自己的 id 不会用到这个值） */
-    private static final int TAG_BASE = 0x7e5a1701;
     /** 已加过“左右裁剪”监听的 tag key */
     private static final int TAG_CLIP = 0x7e5a1702;
     /** 还没放进容器时 QQ 设的原文字（放进容器后发现不是播放页时还原用） */

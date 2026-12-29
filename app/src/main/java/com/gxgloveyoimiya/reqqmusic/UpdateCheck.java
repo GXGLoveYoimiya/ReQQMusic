@@ -165,7 +165,6 @@ final class UpdateCheck {
         return n;
     }
 
-    /** 弹窗文字取自模块自己的词条（跟随系统语言）；模块资源从模块 APK 读，不依赖 QQ音乐 能否看到模块的包。 */
     /** 进程启动时装好的模块资源（理由同 Furigana.pinApk：模块更新后旧路径没了也照样能取词条） */
     private static volatile android.content.res.AssetManager pinned;
 
@@ -180,6 +179,7 @@ final class UpdateCheck {
         }
     }
 
+    /** 弹窗文字取自模块自己的词条（跟随系统语言）；模块资源从模块 APK 读，不依赖 QQ音乐 能否看到模块的包。 */
     @SuppressWarnings("deprecation")
     static Resources moduleResources(android.content.Context a) throws Exception {
         android.content.res.AssetManager am = pinned;

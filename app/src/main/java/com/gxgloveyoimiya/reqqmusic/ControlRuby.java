@@ -417,7 +417,7 @@ final class ControlRuby {
                 h.postDelayed(() -> Hook.runInWorker(() -> {
                     if (!sig.equals(lastPlayerSong)) return; // 已经又切歌了
                     if (mainHandled(sig)) return; // 前台由主进程负责，不重复加载词典
-                    if (songAlreadyCached(lines)) {
+                    if (songAlreadyCached(lines) && SongCache.has(lines, romaLines)) { // 没有按歌的缓存 = 还有词没查过读音
                         reemitCurrentIfMatched();
                         return;
                     }
@@ -1680,14 +1680,19 @@ final class ControlRuby {
 
     /** 还没排版的控件 → 等着缩小字号的那句文字 */
     private static final Map<TextView, String> waiting = new java.util.WeakHashMap<>();
+    /** 监听挂在哪个窗口上。窗口没了监听也跟着没了：控件换到别的窗口后要重新挂，不然这个控件再也不会缩小字号 */
+    private static final Map<TextView, java.lang.ref.WeakReference<android.view.ViewTreeObserver>> waitingOn = new java.util.WeakHashMap<>();
 
     /**
      * 控件排好版、下一次绘制之前再缩小字号。每个控件最多挂一个监听（灵动岛里有个从不显示的占位卡片，
      * 每句都挂的话会一直堆着）；这期间文字换了，或控件换给了别的播放器，就什么都不做。
      */
     private static void whenLaidOut(TextView tv, String want, float b, boolean artist) {
-        if (waiting.put(tv, want) != null) return;
-        tv.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+        android.view.ViewTreeObserver now = tv.getViewTreeObserver();
+        java.lang.ref.WeakReference<android.view.ViewTreeObserver> on = waitingOn.get(tv);
+        if (waiting.put(tv, want) != null && on != null && on.get() == now) return;
+        waitingOn.put(tv, new java.lang.ref.WeakReference<>(now));
+        now.addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
             @Override
             public boolean onPreDraw() {
                 android.view.ViewTreeObserver o = tv.getViewTreeObserver();

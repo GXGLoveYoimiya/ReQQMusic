@@ -74,6 +74,15 @@ final class SongCache {
         }
     }
 
+    /** 这首歌有没有存过；没有说明没算过，或还有词没查过读音 */
+    static boolean has(List<Object[]> lines, List<Object[]> roma) {
+        try {
+            return new File(dir(), key(lines, roma)).exists();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
     /** 整首注音算完（或查到新读音重算后）写缓存；在注音线程里调用 */
     static void save(List<Object[]> lines, List<Object[]> roma, boolean jp, Map<String, List<Furigana.Ruby>> cache) {
         try {
