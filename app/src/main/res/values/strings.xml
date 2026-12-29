@@ -85,6 +85,12 @@
     <string name="pref_chorus_color">Marker color</string>
     <string name="pref_lyric_title">Show lyrics in media controls</string>
     <string name="pref_lyric_title_summary">Shows lyrics line by line in the media controls on the notification shade and lock screen, even without Bluetooth (using QQ Music\'s Bluetooth lyrics). While on, the artist line shows \"Title · Artist\"</string>
+    <string name="pref_title_lang">Title language in media controls</string>
+    <string name="pref_title_lang_summary">Which name to show when a title has several languages, such as \"野火 Wildfire\" or \"夜に駆ける (向夜晚奔去)\". \"Match the song\" uses the language the song is sung in; instrumentals prefer the Chinese name. If there is no name in the chosen language, the original title is shown. Takes effect after restarting QQ Music</string>
+    <string name="title_lang_song">Match the song</string>
+    <string name="title_lang_zh">Chinese</string>
+    <string name="title_lang_ja">Japanese</string>
+    <string name="title_lang_en">English</string>
     <string name="pref_lyric_title_ruby">Add furigana to lyrics in media controls</string>
     <string name="pref_lyric_title_ruby_summary">Shows readings above Japanese lyrics in the media controls. Requires \"Show lyrics in media controls\". HyperOS only. Requires System UI in the module\'s LSPosed scope; takes effect after restarting the phone</string>
     <string name="pref_lyric_title_split">Split long lines in media controls</string>
@@ -220,7 +226,7 @@
     <string name="pref_title_ruby_summary">Shows readings above Japanese song titles and artist names on the cover and lyrics pages. Requires \"Furigana for Japanese lyrics\"; takes effect after restarting QQ Music</string>
     <string name="group_title">Title and artist</string>
     <string name="pref_title_notes">Translations in brackets</string>
-    <string name="pref_title_notes_summary">Chinese translations and notes in brackets after the song title and artist on the playback page, such as \"記憶の旅 (记忆之旅)\". With \"Show smaller\", the original name is shown first, the title\'s translation appears in small text below and the artist\'s in small text after the name. With \"Hide\", only the original name is shown. For example, \"初音未来 (初音ミク)\" is shown as \"初音ミク\". Media controls always show only the original name. Takes effect after restarting QQ Music</string>
+    <string name="pref_title_notes_summary">Chinese translations and notes in brackets after the song title and artist on the playback page, such as \"記憶の旅 (记忆之旅)\". With \"Show smaller\", the original name is shown first, the title\'s translation appears in small text below and the artist\'s in small text after the name. With \"Hide\", only the original name is shown. For example, \"初音未来 (初音ミク)\" is shown as \"初音ミク\". Media controls leave out the text in brackets; the title language is set under \"Media controls\". Takes effect after restarting QQ Music</string>
     <string name="title_notes_show">Show</string>
     <string name="title_notes_small">Show smaller</string>
     <string name="title_notes_hide">Hide</string>

@@ -184,6 +184,7 @@ class SettingsActivity : LocalizedActivity() {
         const val DEFAULT_AI_URL = "https://api.openai.com/v1"
         const val KEY_CHORUS_MARK = "chorus_mark"
         const val KEY_LYRIC_TITLE = "lyric_title"
+        const val KEY_LYRIC_TITLE_LANG = "lyric_title_lang"
         const val KEY_LYRIC_TITLE_RUBY = "lyric_title_ruby"
         const val KEY_LYRIC_TITLE_SPLIT = "lyric_title_split"
         const val KEY_LYRIC_TITLE_ANIM = "lyric_title_anim"
@@ -739,6 +740,7 @@ private fun FeatureGroupPage(index: Int, prefs: SharedPreferences, enabledCount:
                         )
                         // 只有开启“在播放控件中显示歌词”时，才显示它的附属开关
                         if (lyricTitle) {
+                            TitleLangPref(prefs)
                             PrefSwitch(prefs, SettingsActivity.KEY_LYRIC_TITLE_RUBY, false, MiuixIcons.Regular.Edit,
                                 R.string.pref_lyric_title_ruby, R.string.pref_lyric_title_ruby_summary, onChange)
                             PrefSwitch(prefs, SettingsActivity.KEY_LYRIC_TITLE_SPLIT, false, MiuixIcons.Regular.HorizontalSplit,
@@ -1188,6 +1190,30 @@ private fun TitleNotesPref(prefs: SharedPreferences) {
         onSelectedIndexChange = { i ->
             mode = i
             prefs.edit().putInt(SettingsActivity.KEY_TITLE_NOTES, i).commit()
+        },
+    )
+}
+
+/** 播放控件上的歌名显示哪种语言（顺序同 SongName 的常量） */
+@Composable
+private fun TitleLangPref(prefs: SharedPreferences) {
+    var mode by remember { mutableIntStateOf(prefs.getInt(SettingsActivity.KEY_LYRIC_TITLE_LANG, 0).coerceIn(0, 3)) }
+    val names = listOf(
+        stringResource(R.string.title_lang_song),
+        stringResource(R.string.title_lang_zh),
+        stringResource(R.string.title_lang_ja),
+        stringResource(R.string.title_lang_en),
+    )
+    OverlayDropdownPreference(
+        title = stringResource(R.string.pref_title_lang),
+        summary = names[mode] + "\n" + stringResource(R.string.pref_title_lang_summary),
+        startAction = { RowIcon(MiuixIcons.Regular.Translate) },
+        items = names,
+        selectedIndex = mode,
+        showValue = false,
+        onSelectedIndexChange = { i ->
+            mode = i
+            prefs.edit().putInt(SettingsActivity.KEY_LYRIC_TITLE_LANG, i).commit()
         },
     )
 }

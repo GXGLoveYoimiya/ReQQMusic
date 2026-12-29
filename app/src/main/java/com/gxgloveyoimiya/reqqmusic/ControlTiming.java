@@ -41,6 +41,9 @@ final class ControlTiming {
     private static volatile String shownText;
     /** 正在写媒体信息的这首歌的歌名、歌手（给“歌名-歌手”一栏分开排版用） */
     static volatile String curName, curSinger;
+    /** QQ音乐 的语种编号，取不到是 -1 */
+    static volatile int curLang = -1;
+    private static Method mLang;
     private static int mismatch, resyncAt = -1;
     private static long resyncKey = Long.MIN_VALUE;
     private static long resyncLoggedKey = Long.MIN_VALUE;
@@ -71,6 +74,7 @@ final class ControlTiming {
             mSongKey = method(song, "K2", long.class);
             mSongName = method(song, "s3", String.class);
             mSinger = method(song, "h4", String.class);
+            mLang = method(song, Q.LANGUAGE, int.class);
             if (fSentences == null || fText == null || fStart == null || fIdx == null || fLyric == null || fKey == null
                     || mRefresh == null || mPlayer == null || mTime == null || mState == null || mSong == null
                     || mSongKey == null || mSongName == null || mSinger == null || !Modifier.isStatic(mPlayer.getModifiers())) {
@@ -156,6 +160,7 @@ final class ControlTiming {
         long now = progress();
         curName = (String) mSongName.invoke(song);
         curSinger = (String) mSinger.invoke(song);
+        try { curLang = mLang == null ? -1 : (Integer) mLang.invoke(song); } catch (Throwable t) { curLang = -1; }
         Object u = p.args[6];
         String text = u == null ? null : (String) fText.get(u);
         Object pick = null;

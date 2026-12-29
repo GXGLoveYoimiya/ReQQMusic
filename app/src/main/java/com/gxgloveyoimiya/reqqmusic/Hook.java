@@ -96,6 +96,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
         // 播放进程：只做“在播放控件中显示歌词”（媒体会话由播放进程更新），其它功能都只在主进程
         if ("com.tencent.qqmusic:QQPlayerService".equals(lp.processName)) {
             if (pref(SettingsActivity.KEY_LYRIC_TITLE)) {
+                LyricTitle.titleLang = prefInt(SettingsActivity.KEY_LYRIC_TITLE_LANG, 0);
                 try { LyricTitle.init(lp.classLoader); } catch (Throwable t) { Log.w(TAG, "控件歌词: " + t); }
                 if (pref(SettingsActivity.KEY_LYRIC_TITLE_SPLIT))
                 {

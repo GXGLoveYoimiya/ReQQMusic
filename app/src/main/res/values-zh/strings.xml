@@ -85,6 +85,12 @@
     <string name="pref_chorus_color">标记颜色</string>
     <string name="pref_lyric_title">在播放控件中显示歌词</string>
     <string name="pref_lyric_title_summary">不连接蓝牙时，也在通知栏和锁屏的播放控件中逐句显示歌词（使用 QQ音乐 的蓝牙歌词）。开启后，歌手一栏显示为“歌名 · 歌手”</string>
+    <string name="pref_title_lang">播放控件中的歌名语言</string>
+    <string name="pref_title_lang_summary">歌名有多种语言时，播放控件上显示哪一种，如“野火 Wildfire”“夜に駆ける (向夜晚奔去)”。选“跟随歌曲语言”时，按演唱的语言显示；纯音乐优先显示中文名。没有所选语言的歌名时显示原名。重启 QQ音乐 后生效</string>
+    <string name="title_lang_song">跟随歌曲语言</string>
+    <string name="title_lang_zh">中文</string>
+    <string name="title_lang_ja">日文</string>
+    <string name="title_lang_en">英文</string>
     <string name="pref_lyric_title_ruby">为播放控件中的歌词注音</string>
     <string name="pref_lyric_title_ruby_summary">在播放控件的日文歌词上方标注读音。需开启“在播放控件中显示歌词”。仅适用于 HyperOS，需在 LSPosed 中为模块勾选“系统界面”，重启手机后生效</string>
     <string name="pref_lyric_title_split">拆分播放控件中的长句</string>
@@ -220,7 +226,7 @@
     <string name="pref_title_ruby_summary">在封面页和歌词页的日文歌名、歌手名上方标注读音。需开启“日文歌词注音”，重启 QQ音乐 后生效</string>
     <string name="group_title">歌名和歌手</string>
     <string name="pref_title_notes">括号里的翻译</string>
-    <string name="pref_title_notes_summary">播放页歌名、歌手后面括号里的中文翻译和说明，如“記憶の旅 (记忆之旅)”。选“小字显示”时，主行只显示原文，歌名的翻译用小字显示在下方，歌手的翻译用小字跟在名字后面；选“隐藏”时只显示原文。例如“初音未来 (初音ミク)”的主名显示为“初音ミク”。播放控件上一律只显示原文。重启 QQ音乐 后生效</string>
+    <string name="pref_title_notes_summary">播放页歌名、歌手后面括号里的中文翻译和说明，如“記憶の旅 (记忆之旅)”。选“小字显示”时，主行只显示原文，歌名的翻译用小字显示在下方，歌手的翻译用小字跟在名字后面；选“隐藏”时只显示原文。例如“初音未来 (初音ミク)”的主名显示为“初音ミク”。播放控件上不显示括号里的内容，歌名的语言在“播放控件”中设置。重启 QQ音乐 后生效</string>
     <string name="title_notes_show">照常显示</string>
     <string name="title_notes_small">小字显示</string>
     <string name="title_notes_hide">隐藏</string>

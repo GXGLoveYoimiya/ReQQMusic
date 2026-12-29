@@ -22,6 +22,9 @@ import de.robv.android.xposed.XposedBridge;
 final class LyricTitle {
     private LyricTitle() {}
 
+    /** 控件上的歌名显示哪种语言：SongName.FOLLOW / ZH / JA / EN */
+    static volatile int titleLang;
+
     private static final String PKG = "com.tencent.qqmusicplayerprocess.servicenew.mediasession.";
 
     static void init(ClassLoader cl) {
@@ -49,7 +52,7 @@ final class LyricTitle {
                         b.remove(ControlRuby.KEY); b.remove(ControlRuby.KEY_FIT); b.remove(ControlRuby.KEY_SONG_LEN);
                         android.media.MediaMetadata.Builder mb = new android.media.MediaMetadata.Builder();
                         de.robv.android.xposed.XposedHelpers.setObjectField(mb, "mBundle", b);
-                        mb.putString(android.media.MediaMetadata.METADATA_KEY_TITLE, trimNotes(name));
+                        mb.putString(android.media.MediaMetadata.METADATA_KEY_TITLE, SongName.pick(name, singer, titleLang, ControlTiming.curLang));
                         mb.putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, trimNotes(JaName.convert(singer)));
                         p.args[0] = mb.build();
                         return;
@@ -57,7 +60,7 @@ final class LyricTitle {
                     // 卡片显示的是歌名（不是歌词）时：歌名也只留原文，去掉括号里的翻译
                     String title = md.getString(android.media.MediaMetadata.METADATA_KEY_TITLE);
                     if (title != null && name != null && title.equals(name)) {
-                        String t2 = trimNotes(title);
+                        String t2 = SongName.pick(title, singer, titleLang, ControlTiming.curLang);
                         if (t2 != null && !t2.equals(title)) {
                             md = ControlRuby.withExtra(md, android.media.MediaMetadata.METADATA_KEY_TITLE, t2);
                             p.args[0] = md;
@@ -65,7 +68,7 @@ final class LyricTitle {
                     }
                     if (artist != null && name != null && singer != null && artist.equals(name + "-" + singer)) {
                         // QQ音乐 写的“歌名-歌手”：分隔符换成“ · ”，并记下歌名长度，系统界面里把两部分区分开显示
-                        String a = trimNotes(name), b = trimNotes(JaName.convert(singer));
+                        String a = SongName.pick(name, singer, titleLang, ControlTiming.curLang), b = trimNotes(JaName.convert(singer));
                         md = ControlRuby.withExtra(md, android.media.MediaMetadata.METADATA_KEY_ARTIST, a + SEP + b);
                         p.args[0] = ControlRuby.withExtra(md, ControlRuby.KEY_SONG_LEN, String.valueOf(a.length()));
                         return;
@@ -106,7 +109,7 @@ final class LyricTitle {
     static final String SEP = " · ";
 
     /** 括号里是这些词就算说明，保留 */
-    private static final java.util.regex.Pattern NOTE = java.util.regex.Pattern.compile(
+    static final java.util.regex.Pattern NOTE = java.util.regex.Pattern.compile(
             "(?i)(\\bver\\b|version|\\blive\\b|remix|\\bmix\\b|\\bedit\\b|\\btv\\b|size|feat|\\bft\\.|cover|acoustic|instrumental|\\binst\\b|off ?vocal|"
             + "short|\\bfull\\b|piano|\\bop\\b|\\bed\\b|theme|\\bfrom\\b|\\bcv\\b|prod|english|japanese|chinese|korean|remaster|demo|karaoke|"
             + "版|ver|バージョン|ライブ|カバー|弾き語り|主題歌|挿入歌|劇場|映画|现场|伴奏|翻唱|纯音乐|电视剧|动画|主题曲|插曲|片头|片尾|オープニング|エンディング)");
