@@ -31,18 +31,21 @@ An LSPosed module that improves Japanese lyric furigana, local song matching and
 
 ### Player
 
-- **Enhanced chorus marker**: Shows the chorus marker on the player progress bar in a clear color (semi-transparent gray by default), aligned to where the chorus starts, so it stays visible on every theme. You can also set a custom color and transparency (via color picker or by entering a color code).
+- **Title language**: When a title has several languages (such as "野火 Wildfire"), choose which one the playback page and media controls show: match the song, Chinese, Japanese or English. If the chosen language is missing, the original title is shown.
+- **Translations in brackets**: Show, shrink or hide the Chinese translations and notes in brackets after the title and artist on the playback page. Media controls keep only version notes such as "(Live)".
+- **Highlight the chorus marker**: Shows the chorus marker on the player progress bar in a clear color (semi-transparent gray by default), aligned to where the chorus starts, so it stays visible on every theme. You can also set a custom color and transparency (via color picker or by entering a color code).
 
 ### Fonts
 
-- **Change the QQ Music app font**: Uses the chosen font for text throughout QQ Music.
+- **Change the QQ Music interface font**: Uses the chosen font for text throughout QQ Music.
 - **Change the lyrics font**: Uses the chosen font for lyrics in QQ Music, and for the song title, artist and "制作团队" button on the playback page. Fonts can be set per language (Japanese, Simplified Chinese, Traditional Chinese, English and other Latin-script languages, Korean). A whole song uses one set of fonts, and translations use the font for their own language. You can also long-press a line on the playback page and choose "Lyrics font" to switch fonts from a list; the list only shows fonts that cover the song's language.
-- **Change the media controls font**: Uses the chosen font for the lyrics, title and artist in the media controls on the notification shade and lock screen. Applies to QQ Music's media controls only. Needs System UI in the scope and a phone restart.
+- **Change the playback control font**: Uses the chosen font for the lyrics, title and artist in the media controls on the notification shade and lock screen. Applies to QQ Music's media controls only. Needs System UI in the scope and a phone restart.
+- **Tighten small kana**: Small kana such as っ and ゃ take up slightly more than half a cell; other kana keep a full cell and are centered in it. Some fonts are not supported.
 - Fonts can be picked from the system fonts installed on the phone (including theme store fonts), or imported from .ttf / .otf files.
 
 ### Local files
 
-- **Local song tag fix**: Re-reads the title, artist and album with the system parser to fix missing or garbled tags when QQ Music reads them (such as Japanese MP3 tags). When a file has no tags, removes the track number from the file name.
+- **Fix local song tags**: Re-reads the title, artist and album with the system parser to fix missing or garbled tags when QQ Music reads them (such as Japanese MP3 tags). When a file has no tags, removes the track number from the file name.
 - **Tell imported songs from downloads**: Files downloaded from QQ Music, decoded and then imported yourself still carry a QQ Music song ID, so QQ Music treats them as its own downloads. When enabled, songs outside the QQ Music download folder (qqmusic/song) are treated as imported local songs and matched to the song the ID points to. Songs already misrecognized are converted when QQ Music starts, without affecting playlists such as "我喜欢". QQ Music encrypted formats are still recognized.
 
 ### Local song matching
@@ -70,10 +73,10 @@ An LSPosed module that improves Japanese lyric furigana, local song matching and
 ## Installation
 
 1. Download the APK from [Releases](https://github.com/GXGLoveYoimiya/ReQQMusic/releases) and install it.
-2. Enable the module in LSPosed. The scope is set automatically: QQ Music (`com.tencent.qqmusic`) is used by all features; System UI (`com.android.systemui`) is used by "Add furigana to lyrics in media controls" by the smaller text size in "Split long lines in media controls", and by "Animate line changes in media controls". Restart the phone after selecting or clearing System UI.
+2. Enable the module in LSPosed. The scope is set automatically: QQ Music (`com.tencent.qqmusic`) is used by all features; System UI (`com.android.systemui`) is used by "Add furigana to lyrics in media controls", by the smaller text size in "Split long lines in media controls", by "Animate line changes in media controls" and by "Change the playback control font". Restart the phone after selecting or clearing System UI.
 3. Force-stop QQ Music and open it again.
 
-The settings screen opens from the home-screen icon or from the module list in LSPosed. It lets you toggle features on or off, check for updates, restart QQ Music with one tap, and change the display language.
+The settings screen opens from the home-screen icon or from the module list in LSPosed. It lets you toggle features on or off, check for updates, restart QQ Music or System UI with one tap, and change the display language.
 
 ### Upgrading from an older version (QQ Music Furigana)
 
@@ -87,7 +90,7 @@ Settings from the old version are not migrated and need to be configured again. 
 
 ## Network access
 
-Lookups run inside QQ Music only for names and words that are not in the built-in dictionaries. The name or word (nothing else) is sent to Moegirlpedia, Kotobank, Japanese Wikipedia and Niconico Pedia. Results are cached in QQ Music's private data folder (`qqmusicfurigana_names.tsv`).
+Lookups run inside QQ Music only for names and words that are not in the built-in dictionaries. The name or word (nothing else) is sent to Moegirlpedia, Kotobank, Japanese Wikipedia, Niconico Pedia, MusicBrainz and Apple Music. Results are cached in QQ Music's private data folder (`qqmusicfurigana_names.tsv`).
 
 Local song matching uses QQ Music's own search API, the same as QQ Music's built-in matching.
 
