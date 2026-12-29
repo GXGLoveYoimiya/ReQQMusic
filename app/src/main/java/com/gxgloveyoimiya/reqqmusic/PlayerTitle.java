@@ -59,7 +59,7 @@ final class PlayerTitle {
     static void init(ClassLoader cl) {
         if (!font && !ruby && notes == 0) return;
         active = ruby;
-        if (ruby) hookLongPress();
+        if (ruby) { hookLongPress(); Hook.runInWorker(JaName::load); }
         hookSongLanguage(cl);
         XposedHelpers.findAndHookMethod(TextView.class, "setTypeface", Typeface.class, new XC_MethodHook() {
             @Override
@@ -667,6 +667,7 @@ final class PlayerTitle {
      * 没有要改的返回 null。
      */
     private static CharSequence shape(String text, boolean title) {
+        if (!title && ruby) text = JaName.convert(text); // 菅田将晖 (すだ まさき) → 菅田将暉
         boolean bracket = text.indexOf('(') >= 0 || text.indexOf('（') >= 0 || text.indexOf('【') >= 0 || text.indexOf('[') >= 0;
         java.util.regex.Matcher dash = title && notes != 0 ? DASH_NOTE.matcher(text) : null;
         boolean hasDash = dash != null && dash.matches();
@@ -698,7 +699,7 @@ final class PlayerTitle {
             boolean round = want == ')' || want == '）';
             if (!title && round && ruby && kanaOnly(in) && Kana.hasKanji(seg) && !Kana.hasKana(seg) && !Kana.hasChineseOnly(seg)) {
                 // 小松未可子 (こまつ みかこ)：读音标到名字上方，括号去掉。
-                // 名字是简体写法（中岛美嘉）的不标，读音留在后面的括号里
+                // 换不成日文写法、还带简体字的不标，读音留在后面的括号里
                 out.delete(segEnd, out.length());
                 hint.add(new Furigana.Ruby(segStart, segEnd, in.trim().replaceAll("[ 　・]+", " ")));
                 changed = true;
@@ -719,7 +720,7 @@ final class PlayerTitle {
                 boolean translation = chineseNote(in);
                 out.delete(segEnd, out.length());
                 if (!(translation && notes == 2)) {
-                    if (title) under.add(in);
+                    if (title) under.add(in.replaceFirst("^[+＋]\\s*(?=\\S)", "")); // (+菅田将暉)：前面已有“·”隔开
                     else smallNote(out, in);
                 }
                 changed = true;

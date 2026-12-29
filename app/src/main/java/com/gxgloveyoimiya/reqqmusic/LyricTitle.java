@@ -50,7 +50,7 @@ final class LyricTitle {
                         android.media.MediaMetadata.Builder mb = new android.media.MediaMetadata.Builder();
                         de.robv.android.xposed.XposedHelpers.setObjectField(mb, "mBundle", b);
                         mb.putString(android.media.MediaMetadata.METADATA_KEY_TITLE, trimNotes(name));
-                        mb.putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, trimNotes(singer));
+                        mb.putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, trimNotes(JaName.convert(singer)));
                         p.args[0] = mb.build();
                         return;
                     }
@@ -65,12 +65,12 @@ final class LyricTitle {
                     }
                     if (artist != null && name != null && singer != null && artist.equals(name + "-" + singer)) {
                         // QQ音乐 写的“歌名-歌手”：分隔符换成“ · ”，并记下歌名长度，系统界面里把两部分区分开显示
-                        String a = trimNotes(name), b = trimNotes(singer);
+                        String a = trimNotes(name), b = trimNotes(JaName.convert(singer));
                         md = ControlRuby.withExtra(md, android.media.MediaMetadata.METADATA_KEY_ARTIST, a + SEP + b);
                         p.args[0] = ControlRuby.withExtra(md, ControlRuby.KEY_SONG_LEN, String.valueOf(a.length()));
                         return;
                     }
-                    String cut = trimNotes(artist);
+                    String cut = trimNotes(JaName.convert(artist));
                     if (cut != null && !cut.equals(artist)) p.args[0] = ControlRuby.withExtra(md, android.media.MediaMetadata.METADATA_KEY_ARTIST, cut);
                 } catch (Throwable t) {
                     Log.w(Hook.TAG, "控件歌词：精简歌手栏失败 " + t);
