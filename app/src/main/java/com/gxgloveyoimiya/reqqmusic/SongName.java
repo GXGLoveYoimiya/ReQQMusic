@@ -27,7 +27,7 @@ final class SongName {
 
     /**
      * mode：设置值；song：QQ音乐 的语种（0 国语、1 粤语、2 闽南语、3 日语、4 韩语、5 英语、6 法语、7、8 其他，9 纯音乐，10 以上是别的外语）。
-     * 没有想要的那种语言的名字时，显示原名；跟随歌曲语言时，唱外语的歌原名是中文的改用外文名（拉丁语的 挪德卡莱 Nod-Krai）。纯音乐没有演唱语言：中外文对照的显示中文，其余显示原名。
+     * 没有想要的那种语言的名字时，显示原名；跟随歌曲语言时，唱外语的歌原名是中文的改用外文名（挪德卡莱 Nod-Krai：专有名词，《原神》的地名；歌是用外语唱的）。纯音乐没有演唱语言：中外文对照的显示中文，其余显示原名。
      */
     static String pick(String name, String singer, int mode, int song) {
         return name == null ? null : pickName(name, singer, mode, song) + remarks(name);
