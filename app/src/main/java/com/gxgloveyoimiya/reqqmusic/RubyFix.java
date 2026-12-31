@@ -539,9 +539,10 @@ final class RubyFix {
     private static final class Panel {
         Activity a; String line, song; MatchUi.Pal p; Dialog dlg;
         boolean title; // 改的是播放页的歌名、歌手
-        LinearLayout chars, choices; FrameLayout rubyLayer; EditText field; TextView hint, reset;
+        LinearLayout chars, choices, perChar; android.widget.ScrollView perCharBox; FrameLayout rubyLayer; EditText field; TextView hint, reset;
         int cellW, gap;
         int lookupSeq;
+        List<List<String>> rows; // 选了几个字时每个字各自的读音
         boolean busy; // 正在保存（防连点）
         int selStart = -1, selEnd = -1;
         List<TextView> cells = new ArrayList<>();
@@ -638,6 +639,17 @@ final class RubyFix {
         csl.topMargin = dp(a, 10);
         root.addView(cs, csl);
 
+        // 选了几个字时：每个字一行，各自的全部读音，点一下只换这个字的
+        s.perCharBox = new android.widget.ScrollView(a);
+        s.perCharBox.setVerticalScrollBarEnabled(false);
+        s.perChar = new LinearLayout(a);
+        s.perChar.setOrientation(LinearLayout.VERTICAL);
+        s.perCharBox.addView(s.perChar);
+        s.perCharBox.setVisibility(View.GONE);
+        LinearLayout.LayoutParams pcl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0);
+        pcl.topMargin = dp(a, 4);
+        root.addView(s.perCharBox, pcl);
+
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
@@ -707,19 +719,22 @@ final class RubyFix {
         final int seq = ++s.lookupSeq;
         s.choices.removeAllViews();
         addNone(s);
+        buildRows(s);
         if (s.selStart < 0) return;
         final int st = s.selStart, en = s.selEnd;
         Hook.runInWorker(() -> {
             List<String> l = Furigana.candidates(s.line, st, en);
+            List<List<String>> rows = new ArrayList<>();
+            if (en - st > 1) for (int i = st; i < en; i++) rows.add(Furigana.charReadings(s.line, i));
             Hook.scheduleRelease();
             s.a.runOnUiThread(() -> {
                 if (seq != s.lookupSeq || !alive(s)) return;
                 s.choices.removeAllViews();
                 addNone(s);
+                fillRows(s, rows);
                 List<String> all = new ArrayList<>();
                 if (cur != null && !cur.isEmpty()) all.add(cur);
                 for (String c : l) if (!all.contains(c)) all.add(c);
-                if (all.isEmpty()) return;
                 for (String c : all) {
                     TextView b = MatchUi.pill(s.a, s.p, c, false, s.p.text);
                     b.setOnClickListener(v -> {
@@ -732,6 +747,67 @@ final class RubyFix {
                 markChoice(s, s.field.getText().toString());
             });
         });
+    }
+
+    /** 选了几个字：先按字数把行摆好（高度随选字一次到位），读音查到后再填 */
+    private static void buildRows(Panel s) {
+        s.rows = null;
+        s.perChar.removeAllViews();
+        int n = s.selStart < 0 ? 0 : s.selEnd - s.selStart;
+        s.perCharBox.setVisibility(n > 1 ? View.VISIBLE : View.GONE);
+        if (n < 2) return;
+        int rowH = dp(s.a, 42);
+        for (int i = s.selStart; i < s.selEnd; i++) {
+            LinearLayout row = new LinearLayout(s.a);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView name = MatchUi.text(s.a, 18, s.p.text, false);
+            name.setText(String.valueOf(s.line.charAt(i)));
+            name.setGravity(Gravity.CENTER);
+            row.addView(name, new LinearLayout.LayoutParams(dp(s.a, 32), ViewGroup.LayoutParams.MATCH_PARENT));
+            HorizontalScrollView hs = new HorizontalScrollView(s.a);
+            hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout list = new LinearLayout(s.a);
+            list.setOrientation(LinearLayout.HORIZONTAL);
+            hs.addView(list);
+            LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            hl.leftMargin = dp(s.a, 6);
+            row.addView(hs, hl);
+            s.perChar.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowH));
+        }
+        // 最多露出四行半，再多上下滑动
+        s.perCharBox.getLayoutParams().height = n > 4 ? rowH * 9 / 2 : rowH * n;
+        s.perCharBox.requestLayout();
+        s.perCharBox.scrollTo(0, 0);
+    }
+
+    private static LinearLayout rowList(Panel s, int i) {
+        return (LinearLayout) ((HorizontalScrollView) ((LinearLayout) s.perChar.getChildAt(i)).getChildAt(1)).getChildAt(0);
+    }
+
+    private static void fillRows(Panel s, List<List<String>> rows) {
+        if (rows.isEmpty() || rows.size() != s.perChar.getChildCount()) return;
+        s.rows = rows;
+        for (int i = 0; i < rows.size(); i++) {
+            final int at = i;
+            LinearLayout list = rowList(s, i);
+            for (String r : rows.get(i)) {
+                TextView b = MatchUi.pill(s.a, s.p, r, false, s.p.text);
+                b.setOnClickListener(v -> pickForChar(s, at, r));
+                MatchUi.addPill(s.a, list, b);
+            }
+        }
+    }
+
+    /** 第 at 个字改用读音 r，其余的字保持输入框里现在的读音；现在的读音按字切不开时，其余的字用各自最常用的 */
+    private static void pickForChar(Panel s, int at, String r) {
+        if (s.rows == null) return;
+        String[] ps = Furigana.splitByChar(Kana.toHiragana(s.field.getText().toString().trim()), s.rows);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.rows.size(); i++)
+            sb.append(i == at ? r : ps != null ? ps[i] : s.rows.get(i).isEmpty() ? "" : s.rows.get(i).get(0));
+        s.field.setText(sb);
+        s.field.setSelection(sb.length());
     }
 
     /** 候选读音最前面的“不注音”：没选字时是整句，选了字只管选中的字；点了直接保存。这个范围里本来就没有注音时不放 */
@@ -750,6 +826,15 @@ final class RubyFix {
             TextView b = (TextView) s.choices.getChildAt(i);
             boolean on = b.getText().toString().equals(text);
             b.setTextColor(on ? MatchUi.GREEN_TEXT : s.p.text);
+        }
+        if (s.rows == null) return;
+        String[] ps = Furigana.splitByChar(Kana.toHiragana(text.trim()), s.rows);
+        for (int i = 0; i < s.rows.size(); i++) {
+            LinearLayout list = rowList(s, i);
+            for (int k = 0; k < list.getChildCount(); k++) {
+                TextView b = (TextView) list.getChildAt(k);
+                b.setTextColor(ps != null && b.getText().toString().equals(ps[i]) ? MatchUi.GREEN_TEXT : s.p.text);
+            }
         }
     }
 

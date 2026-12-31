@@ -113,6 +113,7 @@
 - [Kuromoji](https://github.com/atilika/kuromoji)：Apache License 2.0
 - [UniDic](https://clrd.ninjal.ac.jp/unidic/)：BSD / GPL / LGPL（本项目按 GPL 使用）
 - [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project)：CC BY-SA 4.0。本项目使用 JMdict 词典文件（抽取其中的汉字词及读音），该文件归 Electronic Dictionary Research and Development Group 所有，按其许可使用。
+- [KANJIDIC2](https://www.edrdg.org/wiki/index.php/KANJIDIC_Project)：CC BY-SA 4.0，同归 Electronic Dictionary Research and Development Group 所有。本项目使用其中每个汉字的读音。
 - [JmdictFurigana](https://github.com/Doublevil/JmdictFurigana)：CC BY-SA 4.0。本项目使用其中词典读音无法拆分的汉字词，用于把整词读音分配到每个汉字。
 - 内置人名名单整理自日文维基百科（CC BY-SA 4.0）
 

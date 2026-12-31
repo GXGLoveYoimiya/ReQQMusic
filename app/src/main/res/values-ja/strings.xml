@@ -168,7 +168,7 @@
     <string name="rubyfix_menu_poster">歌词海报</string>
     <string name="rubyfix_menu_more">その他の歌詞機能</string>
     <string name="rubyfix_title">ふりがなの修正</string>
-    <string name="rubyfix_hint">漢字をタップして選択し、隣の漢字をタップすると追加されます。選択範囲の端の漢字をタップすると外れます。下の候補から読みを選ぶか、直接入力してください。</string>
+    <string name="rubyfix_hint">漢字をタップして選択し、隣の漢字をタップすると追加されます。選択範囲の端の漢字をタップすると外れます。下の候補から読みを選ぶか、直接入力してください。複数の漢字を選んだときは、1 文字ずつ読みを選ぶこともできます。</string>
     <string name="rubyfix_pick_kanji">修正する漢字を先に選択してください</string>
     <string name="rubyfix_field_hint">読み（かな）</string>
     <string name="rubyfix_none">ふりがななし</string>

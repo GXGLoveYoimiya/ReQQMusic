@@ -168,7 +168,7 @@
     <string name="rubyfix_menu_poster">歌词海报</string>
     <string name="rubyfix_menu_more">更多歌词功能</string>
     <string name="rubyfix_title">注音纠错</string>
-    <string name="rubyfix_hint">点一个汉字选中它，再点紧挨着的汉字可以加进来，点选中部分两头的字可以去掉。然后从下方选择读音，或直接输入。</string>
+    <string name="rubyfix_hint">点一个汉字选中它，再点紧挨着的汉字可以加进来，点选中部分两头的字可以去掉。然后从下方选择读音，或直接输入。选中几个字时，也可以逐字选择读音。</string>
     <string name="rubyfix_pick_kanji">请先点选要修改的汉字</string>
     <string name="rubyfix_field_hint">读音（假名）</string>
     <string name="rubyfix_none">不注音</string>

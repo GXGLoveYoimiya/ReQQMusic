@@ -116,6 +116,9 @@ public final class Furigana {
                 k++;
                 addReadings(trie, dict, line.substring(start, k), line.substring(end, k), out);
             }
+            // JMdict 里的整词读音（乱破 → らっぱ）
+            String word = wordReading(surf);
+            if (word != null) for (String r : word.split("[,;/ ]")) if (!r.isEmpty()) out.add(Kana.toHiragana(r));
             // 3. 几个字查不到整词时：拆成词典里有的词，各词的读音互相搭配（花＋泡沫 → はなうたかた、はなほうまつ）
             if (end - start > 1 && out.isEmpty() && end - start <= 8) out.addAll(combine(trie, dict, surf));
         } catch (Throwable t) {
@@ -126,7 +129,62 @@ public final class Furigana {
         List<String> l = new ArrayList<>(out);
         if (l.size() > 12) l = new ArrayList<>(l.subList(0, 12));
         if (extra != null) for (String e : extra) { String h = Kana.toHiragana(e); if (!l.contains(h)) l.add(h); }
+        // 只选了一个字：这个字的全部读音都列出来
+        if (end - start == 1) for (String r : charReadings(line, start)) if (!l.contains(r)) l.add(r);
         return l;
+    }
+
+    /** KANJIDIC2：每个汉字的音读、训读（训读去掉送假名），每行“字\t读音,读音” */
+    private static final Table KANJI = new Table("com/gxgloveyoimiya/reqqmusic/kanji.txt");
+
+    /**
+     * 注音纠错用：line 第 i 个字单独的全部读音，平假名：词典里常用的在前，再是 KANJIDIC2 的音读、训读，
+     * 和别的汉字相连时最后加上连浊（は → ば、ぱ）和促音（がく → がっ）的读法。
+     */
+    static List<String> charReadings(String line, int i) {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        int k = i;
+        while (k > 0 && line.charAt(k) == '々') k--; // 々 按它重复的那个字
+        String c = String.valueOf(line.charAt(k));
+        try {
+            addReadings(trie(), dict(), c, "", out);
+        } catch (Throwable t) {
+            android.util.Log.w(Hook.TAG, "注音纠错：查单字读音失败 " + t);
+        }
+        String all = KANJI.get(c);
+        if (all != null) java.util.Collections.addAll(out, all.split(","));
+        boolean before = i > 0 && joins(line.charAt(i - 1)), after = i + 1 < line.length() && joins(line.charAt(i + 1));
+        List<String> base = new ArrayList<>(out);
+        if (before) for (String r : base) {
+            int d = DAKU_FROM.indexOf(r.charAt(0)), h = "はひふへほ".indexOf(r.charAt(0));
+            if (d >= 0) out.add(DAKU_TO.charAt(d) + r.substring(1));
+            if (h >= 0) out.add("ぱぴぷぺぽ".charAt(h) + r.substring(1));
+        }
+        if (after) for (String r : base)
+            if (r.length() > 1 && "つちくき".indexOf(r.charAt(r.length() - 1)) >= 0) out.add(r.substring(0, r.length() - 1) + "っ");
+        return new ArrayList<>(out);
+    }
+
+    private static boolean joins(char c) {
+        return c == '々' || Kana.isKanji(c);
+    }
+
+    /** 把整段读音 text 按每个字的读音 rows 切开，返回每个字的读音；切不开返回 null */
+    static String[] splitByChar(String text, List<List<String>> rows) {
+        String[] out = new String[rows.size()];
+        return splitFrom(text, 0, rows, 0, out, new boolean[rows.size() + 1][text.length() + 1]) ? out : null;
+    }
+
+    private static boolean splitFrom(String s, int at, List<List<String>> rows, int i, String[] out, boolean[][] failed) {
+        if (i == rows.size()) return at == s.length();
+        if (failed[i][at]) return false;
+        for (String r : rows.get(i)) {
+            if (!s.startsWith(r, at)) continue;
+            out[i] = r;
+            if (splitFrom(s, at + r.length(), rows, i + 1, out, failed)) return true;
+        }
+        failed[i][at] = true;
+        return false;
     }
 
     /** 一个词面在词典里的读音，常用的在前，最多 max 个（含歌词常见的当て字） */

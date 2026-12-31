@@ -168,7 +168,7 @@
     <string name="rubyfix_menu_poster">歌词海报</string>
     <string name="rubyfix_menu_more">More lyric options</string>
     <string name="rubyfix_title">Fix furigana</string>
-    <string name="rubyfix_hint">Tap a kanji to select it, then tap the kanji next to it to add more. Tap a kanji at either end to remove it. Then pick a reading below or enter one.</string>
+    <string name="rubyfix_hint">Tap a kanji to select it, then tap the kanji next to it to add more. Tap a kanji at either end to remove it. Then pick a reading below or enter one. With several kanji selected, you can also pick a reading for each one.</string>
     <string name="rubyfix_pick_kanji">Select the kanji to correct first</string>
     <string name="rubyfix_field_hint">Reading in kana</string>
     <string name="rubyfix_none">No furigana</string>

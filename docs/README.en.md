@@ -113,6 +113,7 @@ JDK 17+ and the Android SDK are required. Run `gradle assembleRelease`. If no si
 - [Kuromoji](https://github.com/atilika/kuromoji): Apache License 2.0
 - [UniDic](https://clrd.ninjal.ac.jp/unidic/): BSD / GPL / LGPL (used here under the GPL)
 - [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project): CC BY-SA 4.0. This project uses the JMdict dictionary files (kanji words and their readings extracted). These files are the property of the Electronic Dictionary Research and Development Group, and are used in conformance with the Group's licence.
+- [KANJIDIC2](https://www.edrdg.org/wiki/index.php/KANJIDIC_Project): CC BY-SA 4.0, also the property of the Electronic Dictionary Research and Development Group. This project uses the readings of each kanji.
 - [JmdictFurigana](https://github.com/Doublevil/JmdictFurigana): CC BY-SA 4.0. This project uses the kanji words whose readings cannot be split from the dictionary alone, to assign a word's reading to each of its kanji.
 - The built-in name list is derived from Japanese Wikipedia (CC BY-SA 4.0).
 

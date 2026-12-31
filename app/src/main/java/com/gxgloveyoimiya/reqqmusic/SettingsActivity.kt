@@ -990,6 +990,7 @@ private val THIRD_PARTY = listOf(
     Triple("Kuromoji", "Apache-2.0", "https://github.com/atilika/kuromoji"),
     Triple("UniDic", "GPL-2.0 / LGPL-2.1 / BSD-3-Clause", "https://clrd.ninjal.ac.jp/unidic/"),
     Triple("JMdict", "CC BY-SA 4.0 · Electronic Dictionary Research and Development Group", "https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project"),
+    Triple("KANJIDIC2", "CC BY-SA 4.0 · Electronic Dictionary Research and Development Group", "https://www.edrdg.org/wiki/index.php/KANJIDIC_Project"),
     Triple("JmdictFurigana", "CC BY-SA 4.0", "https://github.com/Doublevil/JmdictFurigana"),
     Triple("Wikipedia", "CC BY-SA 4.0", "https://ja.wikipedia.org"),
     Triple("miuix", "Apache-2.0", "https://github.com/compose-miuix-ui/miuix"),

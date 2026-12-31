@@ -113,6 +113,7 @@ JDK 17 以降と Android SDK が必要です。`gradle assembleRelease` を実�
 - [Kuromoji](https://github.com/atilika/kuromoji)：Apache License 2.0
 - [UniDic](https://clrd.ninjal.ac.jp/unidic/)：BSD / GPL / LGPL（本プロジェクトでは GPL として使用）
 - [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project)：CC BY-SA 4.0。本プロジェクトは JMdict 辞書ファイル（漢字語とその読みを抽出）を使用しています。このファイルは Electronic Dictionary Research and Development Group の所有物であり、同グループのライセンスに従って使用しています。
+- [KANJIDIC2](https://www.edrdg.org/wiki/index.php/KANJIDIC_Project)：CC BY-SA 4.0。同じく Electronic Dictionary Research and Development Group が所有しています。本プロジェクトは各漢字の読みを使用しています。
 - [JmdictFurigana](https://github.com/Doublevil/JmdictFurigana)：CC BY-SA 4.0。辞書だけでは読みを分けられない漢字語を、語全体の読みを各漢字に割り当てるために使用しています。
 - 内蔵の人名リストは日本語版ウィキペディアから作成（CC BY-SA 4.0）
 
