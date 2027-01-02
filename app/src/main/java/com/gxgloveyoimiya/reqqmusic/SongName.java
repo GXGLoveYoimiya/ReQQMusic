@@ -83,12 +83,36 @@ final class SongName {
             all.add(1, two[1].trim());
         } else if (!main.isEmpty()) {
             all.add(0, main);
-            if (langOf(main, song == 3) == want) return main;
         }
+        if (mode == FOLLOW && song >= 6 && song != 9) { // 法语等外语歌，英文名和那种语言的名字都有：My Curse, My Fate (Destin et malédiction)
+            String own = notEnglish(all);
+            if (own != null) return own;
+        }
+        if (two == null && !main.isEmpty() && langOf(main, song == 3) == want) return main;
         for (String s : all) if (langOf(s, song == 3 && s.equals(main)) == want) return s;
         if (mode == FOLLOW && want != ZH && langOf(plain, song == 3) == ZH)
             for (String s : all) if (!isChinese(s) && langOf(s, false) != NONE) return s;
         return plain;
+    }
+
+    /** 英语以外的外语才有的常用词（die、son 这类英语里也有的不收），和省音写法 l'、d'、qu' */
+    private static final Pattern FOREIGN_WORD = Pattern.compile("(?i)(?<![\\p{L}'’])(?:(?:et|le|la|les|un|une|des|du|de|au|aux|mon|ma|mes|ta|tes|ses|je|tu|il|est|sur|dans|pour|avec|sans|que|qui"
+            + "|el|los|las|del|y|mi|con|por|para|una|uno|lo|gli|della|di|che|sono|non|per"
+            + "|der|das|dem|den|ein|eine|und|ich|du|nicht|mein|meine|ist|von|im|zu|o|os|da|do|dos|em|meu|minha|ad|ex|cum|sub)(?![\\p{L}'’])|(?:l|d|j|qu)['’]\\p{L})");
+    private static final Pattern ENGLISH_WORD = Pattern.compile("(?i)(?<![\\p{L}'’])(?:the|of|my|your|our|and|to|in|is|are|you|we|for|with|from|this|that|it|i|at|be)(?![\\p{L}])");
+    /** 带变音符号的拉丁字母，或俄文、希腊文这类别的字母 */
+    private static final Pattern FOREIGN_LETTER = Pattern.compile("[\\p{IsLatin}&&[^A-Za-zＡ-Ｚａ-ｚ]]|\\p{IsCyrillic}|\\p{IsGreek}");
+
+    /** 排在最前的外文名不像外语（是英文名）、后面又有明显是外语的名字时，返回那个外语名；否则返回 null */
+    private static String notEnglish(List<String> all) {
+        boolean english = false;
+        for (String s : all) {
+            if (Kana.hasKanji(s) || Kana.hasKana(s) || HANGUL.matcher(s).find()) continue;
+            boolean foreign = FOREIGN_LETTER.matcher(s).find() || FOREIGN_WORD.matcher(s).find() && !ENGLISH_WORD.matcher(s).find();
+            if (foreign) return english ? s : null;
+            english = true;
+        }
+        return null;
     }
 
     static boolean isChinese(String s) { return langOf(s, false) == ZH; }
