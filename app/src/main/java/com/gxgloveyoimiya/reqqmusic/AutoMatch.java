@@ -48,6 +48,8 @@ final class AutoMatch {
     private AutoMatch() {}
 
     static volatile boolean on;
+    /** 同一首歌既在迷你专辑（EP、单曲）又在大专辑里时，选迷你专辑的 */
+    static volatile boolean preferMini;
     private static final String TAG = Match.TAG;
     private static final long DUR_OK = 3_000;
 
@@ -248,6 +250,7 @@ final class AutoMatch {
                 }
             }
         }
+        if (v.kind == 1 && preferMini) v.hit = mini(v.hit, seen, title, dur, mine);
         String result = v.kind == 1 ? (v.byAi ? "AI" : "规则") + " → " + v.hit.name + " / " + v.hit.singers + " / " + v.hit.album + " (" + v.hit.id + ")"
                 : v.kind == 2 ? "待确认（" + v.reason + "）" : "未找到";
         Log.i(TAG, "module match " + fname + " [" + title + " / " + singer + " / " + dur + "] → " + result);
@@ -268,6 +271,47 @@ final class AutoMatch {
             Pending.put(path, v.reason, note);
             count(2);
         } else count(0);
+    }
+
+    /** 查过的专辑：是不是迷你专辑 */
+    private static final Map<String, Boolean> miniAlbums = new java.util.concurrent.ConcurrentHashMap<>();
+
+    interface AlbumCheck { boolean mini(String albumMid) throws Exception; }
+
+    private static MatchUi.Hit mini(MatchUi.Hit hit, List<MatchUi.Hit> seen, String title, long dur, String mine) {
+        try {
+            MatchUi.Hit r = mini(hit, seen, title, dur, mine, mid -> {
+                Boolean b = miniAlbums.get(mid);
+                if (b == null) miniAlbums.put(mid, b = Songs.isMiniAlbum(mid));
+                return b;
+            });
+            if (r != hit) Log.i(TAG, "  prefer mini album: " + hit.album + " → " + r.album);
+            return r;
+        } catch (Throwable t) {
+            Match.log("mini album", t); // 查不了专辑类型：用原来选的
+            return hit;
+        }
+    }
+
+    /**
+     * 选中的在大专辑里时，从搜索结果里找同一首歌（歌名、歌手都相同，时长相差 2 秒以内）收在迷你专辑里的那条；没有就还用原来的。
+     * 只有一个专辑时不用查。
+     */
+    static MatchUi.Hit mini(MatchUi.Hit hit, List<MatchUi.Hit> seen, String title, long dur, String mine, AlbumCheck check) throws Exception {
+        if (hit.albumMid == null || hit.albumMid.isEmpty()) return hit;
+        String name = norm(base(hit.name));
+        Set<String> who = new HashSet<>(splitSingers(hit.singers.replace(" / ", "/")));
+        long off = Math.max(DUR_OK, Math.abs(hit.seconds * 1000L - dur)); // 和本地文件的时长差不能比原来的更大
+        List<MatchUi.Hit> same = new ArrayList<>();
+        for (MatchUi.Hit h : seen) {
+            if (h.albumMid == null || h.albumMid.isEmpty() || h.albumMid.equals(hit.albumMid)) continue;
+            if (bad(h, title, mine) != null || !norm(base(h.name)).equals(name)) continue;
+            if (Math.abs(h.seconds - hit.seconds) > 2 || dur > 0 && Math.abs(h.seconds * 1000L - dur) > off) continue;
+            if (new HashSet<>(splitSingers(h.singers.replace(" / ", "/"))).equals(who)) same.add(h);
+        }
+        if (same.isEmpty() || check.mini(hit.albumMid)) return hit;
+        for (MatchUi.Hit h : same) if (check.mini(h.albumMid)) return h;
+        return hit;
     }
 
     private static void addAll(List<MatchUi.Hit> to, List<MatchUi.Hit> from) {

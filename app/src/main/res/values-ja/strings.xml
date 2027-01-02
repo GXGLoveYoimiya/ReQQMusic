@@ -115,6 +115,8 @@
     <string name="match_reason_multi">複数のアーティストによる同名の曲があります</string>
     <string name="match_reason_duration">曲名は一致していますが、再生時間が異なります</string>
     <string name="match_module_done">マッチング完了：自動 %1$d 曲、確認待ち %2$d 曲、見つからない曲 %3$d 曲</string>
+    <string name="pref_match_mini">EP・シングルを優先</string>
+    <string name="pref_match_mini_summary">同じ曲が EP・シングルとアルバムの両方に収録されている場合、EP・シングルのほうにマッチングします。マッチング済みの曲は変更されません</string>
     <string name="pref_ai_match">AI によるマッチング判断</string>
     <string name="pref_chorus_color_hex">カラーコード</string>
     <string name="pref_chorus_color_hex_hint">例：FF5C8D、透明度付きは 80FF5C8D</string>

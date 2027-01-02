@@ -115,6 +115,8 @@
     <string name="match_reason_multi">有多位歌手的同名版本</string>
     <string name="match_reason_duration">歌名一致，但时长不同</string>
     <string name="match_module_done">匹配完成：自动匹配 %1$d 首，待确认 %2$d 首，未找到 %3$d 首</string>
+    <string name="pref_match_mini">优先匹配迷你专辑</string>
+    <string name="pref_match_mini_summary">同一首歌既收录在迷你专辑（EP、单曲）又收录在大专辑时，匹配迷你专辑里的。已匹配的歌曲不会改变</string>
     <string name="pref_ai_match">AI 判断匹配</string>
     <string name="pref_chorus_color_hex">颜色代码</string>
     <string name="pref_chorus_color_hex_hint">如 FF5C8D，带透明度如 80FF5C8D</string>

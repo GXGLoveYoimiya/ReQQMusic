@@ -115,6 +115,8 @@
     <string name="match_reason_multi">Several artists have a song with this title</string>
     <string name="match_reason_duration">Title matches, but the duration differs</string>
     <string name="match_module_done">Matching finished: %1$d matched, %2$d to confirm, %3$d not found</string>
+    <string name="pref_match_mini">Prefer EPs and singles</string>
+    <string name="pref_match_mini_summary">When the same song is on both an EP or single and a full album, matches the EP or single. Songs that are already matched are not changed</string>
     <string name="pref_ai_match">AI match decisions</string>
     <string name="pref_chorus_color_hex">Color code</string>
     <string name="pref_chorus_color_hex_hint">e.g. FF5C8D; with transparency: 80FF5C8D</string>

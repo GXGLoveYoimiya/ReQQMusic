@@ -326,9 +326,31 @@ final class Songs {
         putInt.invoke(jr, "highlight", 0);
         putInt.invoke(jr, "cat", 2);
         putInt.invoke(jr, "grp", 1);
+        return request(SEARCH_MODULE, SEARCH_METHOD, jr);
+    }
 
+    /**
+     * 是不是迷你专辑（EP、单曲）：先看 QQ音乐 标的专辑类型；它常把两三首歌的单曲也标成“录音室专辑”，所以再看曲目数，
+     * 不超过 6 首的也算。查不到（网络出错）时抛异常。
+     */
+    static boolean isMiniAlbum(String albumMid) throws Exception {
+        Class<?> jrCls = cls("com.tencent.qqmusiccommon.cgi.request.JsonRequest");
+        Object jr = jrCls.getConstructor().newInstance();
+        jrCls.getMethod("h", String.class, String.class).invoke(jr, "albumMid", albumMid);
+        org.json.JSONObject info = new org.json.JSONObject(request("music.musichallAlbum.AlbumInfoServer", "GetAlbumDetail", jr)).optJSONObject("basicInfo");
+        String type = info == null ? "" : info.optString("albumType");
+        if (type.equalsIgnoreCase("EP") || type.equalsIgnoreCase("Single")) return true;
+        jr = jrCls.getConstructor().newInstance();
+        jrCls.getMethod("h", String.class, String.class).invoke(jr, "albumMid", albumMid);
+        for (Object[] kv : new Object[][]{{"begin", 0}, {"num", 1}, {"order", 2}}) jrCls.getMethod("e", String.class, int.class).invoke(jr, kv);
+        int n = new org.json.JSONObject(request("music.musichallAlbum.AlbumSongList", "GetAlbumSongList", jr)).optInt("totalNum");
+        return n > 0 && n <= 6;
+    }
+
+    /** 用 QQ音乐 自己的网络请求调一个接口，返回 data 部分的 JSON */
+    private static String request(String module, String method, Object jr) throws Exception {
         Object args = cls("com.tencent.qqmusiccommon.cgi.request.e")
-                .getMethod("n", String.class, String.class, jrCls).invoke(null, SEARCH_MODULE, SEARCH_METHOD, jr);
+                .getMethod("n", String.class, String.class, jr.getClass()).invoke(null, module, method, jr);
 
         Class<?> cbIface = cls("com.tencent.qqmusic.business.togetherroom.architecture.data.a$a");
         final String[] result = new String[1];
@@ -356,7 +378,7 @@ final class Songs {
         for (java.lang.reflect.Constructor<?> c : lsCls.getDeclaredConstructors()) if (c.getParameterTypes().length == 5) ctor = c;
         if (ctor == null) throw new NoSuchMethodException("atsinger.a$e(5)");
         ctor.setAccessible(true);
-        Object listener = ctor.newInstance(SEARCH_MODULE, SEARCH_METHOD, jr, cls("com.google.gson.JsonObject"), cb);
+        Object listener = ctor.newInstance(module, method, jr, cls("com.google.gson.JsonObject"), cb);
         Method send = null;
         for (Method m : args.getClass().getMethods())
             if (m.getName().equals("r") && m.getParameterTypes().length == 1 && m.getParameterTypes()[0].isInstance(listener)) send = m;

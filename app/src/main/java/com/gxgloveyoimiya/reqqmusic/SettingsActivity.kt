@@ -175,6 +175,7 @@ class SettingsActivity : LocalizedActivity() {
         const val KEY_TAG_FIX = "tag_fix"
         const val KEY_IMPORT_FIX = "import_fix"
         const val KEY_MATCH_MODULE = "match_module"
+        const val KEY_MATCH_MINI = "match_mini"
         const val KEY_AI_MATCH = "ai_match"
         const val KEY_AI_URL = "ai_url"
         const val KEY_AI_KEY = "ai_key"
@@ -264,6 +265,7 @@ private val FEATURES = listOf(
     SettingsActivity.KEY_TAG_FIX to false,
     SettingsActivity.KEY_IMPORT_FIX to false,
     SettingsActivity.KEY_MATCH_MODULE to false,
+    SettingsActivity.KEY_MATCH_MINI to false,
     SettingsActivity.KEY_AI_MATCH to false,
     SettingsActivity.KEY_CHORUS_MARK to false,
     SettingsActivity.KEY_LYRIC_TITLE to false,
@@ -631,7 +633,7 @@ private val FEATURE_GROUPS = listOf(
         listOf(SettingsActivity.KEY_FONT_UI, SettingsActivity.KEY_FONT_LYRIC, SettingsActivity.KEY_FONT_CTRL, SettingsActivity.KEY_FONT_KANA)),
     FeatureGroup(R.string.group_local, R.string.group_local_summary, MiuixIcons.Regular.Folder,
         listOf(SettingsActivity.KEY_TAG_FIX, SettingsActivity.KEY_IMPORT_FIX, SettingsActivity.KEY_MATCH_MODULE,
-            SettingsActivity.KEY_MATCH_GUARD, SettingsActivity.KEY_AI_MATCH, SettingsActivity.KEY_MATCH_ALL, SettingsActivity.KEY_MATCH_MANUAL)),
+            SettingsActivity.KEY_MATCH_GUARD, SettingsActivity.KEY_MATCH_MINI, SettingsActivity.KEY_AI_MATCH, SettingsActivity.KEY_MATCH_ALL, SettingsActivity.KEY_MATCH_MANUAL)),
 )
 
 private fun countGroup(prefs: SharedPreferences, g: FeatureGroup): Int {
@@ -1254,7 +1256,11 @@ private fun MatchModePrefs(prefs: SharedPreferences, onChange: () -> Unit) {
             onChange()
         },
     )
-    if (mode == 2) AiPrefs(prefs, onChange)
+    if (mode == 2) {
+        PrefSwitch(prefs, SettingsActivity.KEY_MATCH_MINI, false, MiuixIcons.Regular.Album,
+            R.string.pref_match_mini, R.string.pref_match_mini_summary, onChange)
+        AiPrefs(prefs, onChange)
+    }
 }
 
 /**

@@ -130,6 +130,7 @@ public class Hook implements IXposedHookLoadPackage, de.robv.android.xposed.IXpo
             importFix = sp.getBoolean(SettingsActivity.KEY_IMPORT_FIX, false);
             controlRuby = sp.getBoolean(SettingsActivity.KEY_LYRIC_TITLE, false) && sp.getBoolean(SettingsActivity.KEY_LYRIC_TITLE_RUBY, false);
             moduleMatch = sp.getBoolean(SettingsActivity.KEY_MATCH_MODULE, false);
+            AutoMatch.preferMini = sp.getBoolean(SettingsActivity.KEY_MATCH_MINI, false);
             AiJudge.on = sp.getBoolean(SettingsActivity.KEY_AI_MATCH, false);
             AiJudge.url = sp.getString(SettingsActivity.KEY_AI_URL, SettingsActivity.DEFAULT_AI_URL);
             AiJudge.key = sp.getString(SettingsActivity.KEY_AI_KEY, "");
