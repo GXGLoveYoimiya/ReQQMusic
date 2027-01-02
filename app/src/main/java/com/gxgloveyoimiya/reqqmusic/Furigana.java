@@ -708,9 +708,35 @@ public final class Furigana {
     /** 加入一个现场查到的名字（key 不含空格；value 同名单格式：“带空格的写法\t带空格的读音”）。 */
     public static void addName(String key, String value) {
         names().put(key, value);
+        if (Kana.hasKana(key)) translated.clear(); // 查到了日文原名：重新判断哪些是译名
+        if (!Kana.hasKana(key)) online.add(key);
         synchronized (Furigana.class) {
             nameMax = Math.max(nameMax, key.length());
         }
+    }
+
+    /** 联网查到的、没有假名的名字 */
+    private static final java.util.Set<String> online = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final Map<String, Boolean> translated = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * 是不是中文译名：联网查到的纯汉字名字，另有读音相同、开头汉字也相同、带假名的日文写法
+     * （初音未来 和 初音ミク）。译名不标日语读音。自带名单里的都是日文写法，不算。
+     */
+    static boolean isTranslatedName(String n) {
+        if (!online.contains(n)) return false;
+        return translated.computeIfAbsent(n, k -> {
+            String rd = nameReading(names().get(k));
+            for (Map.Entry<String, String> e : names().entrySet()) {
+                String o = e.getKey();
+                if (o.charAt(0) == k.charAt(0) && Kana.hasKana(o) && nameReading(e.getValue()).equals(rd)) return true;
+            }
+            return false;
+        });
+    }
+
+    private static String nameReading(String v) {
+        return Kana.toHiragana(v.substring(v.indexOf('\t') + 1).replace(" ", ""));
     }
 
     public static boolean knowsName(String key) {
@@ -730,6 +756,11 @@ public final class Furigana {
                     // 名字前后紧挨着汉字时可能只是长词的一部分，不算
                     boolean glued = (i > 0 && Kana.isKanji(line.charAt(i - 1))) || (i + len < line.length() && Kana.isKanji(line.charAt(i + len)));
                     if (glued) continue;
+                    if (isTranslatedName(sub)) { // 中文译名：不标
+                        if (spans != null) spans.add(new int[]{i, i + len});
+                        hit = len;
+                        break;
+                    }
                     String[] v = m.get(sub).split("\t");
                     String[] sp = v[0].split(" "), rp = v.length > 1 ? v[1].split(" ") : new String[]{v[0]};
                     if (v.length > 1 && sp.length == rp.length) {
